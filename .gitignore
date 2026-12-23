@@ -1,0 +1,32 @@
+# Yours, never to be published
+/local.json
+/secret/
+/profile/
+/check-profile/
+/memory/
+/results/
+/keep-open.txt
+*.key
+*.env
+.env*
+*.log
+
+# Not part of this repository: programs, models, recordings, installed modules
+/app/
+/runtime099/
+/engines/
+/voice/
+/core/readers.json
+node_modules/
+/keyboard0911/vendor/
+*.exe
+*.dll
+*.pdb
+*.asar
+*.gguf
+*.basalt
+*.safetensors
+*.bin
+*.wav
+*.mp3
+*.lnk
