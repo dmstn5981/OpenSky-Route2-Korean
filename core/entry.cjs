@@ -37,4 +37,16 @@ function risk(text) {
   if (address.some((rx) => rx.test(s))) return "address";
   return command.some((rx) => rx.test(s)) ? "command" : "";
 }
-module.exports = { risk };
+// The address of a search, written out by the model: the words it searches for. They are typed as words, the address never is.
+const ENGINES = /^(?:google|naver|daum|bing|duckduckgo)$/iu;
+function searched(v) {
+  const m = /^(?:https?:\/\/)?(?:[\w-]+\.)*?([\w-]+)\.(?:com|net|org|io|co\.kr|kr|co\.jp|jp)\/[^?#\s]*search[^?#\s]*\?(?:[^#\s]*&)?(?:q|query|keyword|search_query)=([^&#\s]+)/iu.exec(String(v || "").trim());
+  if (!m) return "";
+  try {
+    const words = decodeURIComponent(m[2].replace(/\+/gu, " ")).replace(/\s+/gu, " ").trim();
+    return words ? (ENGINES.test(m[1]) ? words : m[1] + " " + words) : "";
+  } catch {
+    return "";
+  }
+}
+module.exports = { risk, searched };

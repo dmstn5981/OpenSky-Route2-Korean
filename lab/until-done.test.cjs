@@ -8,9 +8,9 @@ const { MODEL, parse, requestFor, fromHistory, deliver } = require("../core/deci
 const { misheard } = require("../core/names.cjs"), { computer } = require("../core/computer.cjs");
 const { MOST, LAST_INPUT, tooEarly } = require("../core/finish.cjs"), { aim } = require("../core/aim.cjs");
 const { checks, same } = require("./same.cjs");
-const startApps = require("../keyboard0911/app/start-apps"), commands = require("../keyboard0911/app/commands");
-const { Guard } = require("../keyboard0911/app/controls/guard"), { CustomGateway } = require("../keyboard0911/app/vercel");
-const { tool } = require("../upstream-0.9.11/app/commands");
+const startApps = require("../keyboard0914/app/start-apps"), commands = require("../keyboard0914/app/commands");
+const { Guard } = require("../keyboard0914/app/controls/guard"), { CustomGateway } = require("../keyboard0914/app/vercel");
+const { tool } = require("../upstream-0.9.14/app/commands");
 const reply = (o) => ({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(o) } }] });
 const picture = (n) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + Buffer.from("v" + n).toString("base64") } });
 const ask = (goal) => ({ model: MODEL, tools: [{ type: "function", function: tool }], messages: [{ role: "system", content: "policy" }, { role: "user", content: [{ type: "text", text: goal }, picture(0)] }] });
@@ -55,13 +55,13 @@ test("a task may take many more steps than before, and its record stays short", 
   assert.match(p.context.earlierNotes.at(-1), /값 42/); assert.equal(p.context.earlierNotes.length, 12);
   assert(JSON.stringify(p.context).length < 7000, String(JSON.stringify(p.context).length));
 });
-test("facts about this PC and the memory stand before the picture, the same at every step", async () => {
+test("facts about this PC stand with the rules, the same at every step, and are not repeated behind the picture", async () => {
   const seen = [], say = [{ action: "scroll", x: 500, y: 500, dy: 300, effect: "none" }, { action: "result", text: "32GB입니다." }];
   const e = engine({ effort: "medium", computer: "RAM 32 GB; GPU 시험 카드 8 GB VRAM", infer: async (req) => (checks(req) ? reply(same) : (seen.push(req), reply(say.shift()))) });
   const b = ask("메모리가 몇 기가인지 알려 줘"); next(b, (await e.chat(b)).choices[0].message, 1); await e.chat(b); e.close();
-  for (const r of seen) { assert.match(r.messages[1].content[0].text, /시험 카드/); assert.equal(r.messages[1].content[1].type, "image_url"); }
-  assert.deepEqual(seen[0].messages[1].content[0], seen[1].messages[1].content[0]);
-  assert.doesNotMatch(texts(seen[0]).slice(1).join(""), /시험 카드/);
+  assert(seen.length >= 2);
+  for (const r of seen) { assert.match(r.messages[0].content, /시험 카드/); assert.equal(r.messages[1].content[0].type, "image_url"); assert.doesNotMatch(JSON.stringify(r.messages[1].content.filter((c) => c.type === "text")), /시험 카드/); }
+  assert.equal(seen[0].messages[0].content, seen[1].messages[0].content);
   const text = computer({ run: () => "Card X, 16303\n" }); assert.match(text, /Card X 16 GB VRAM/); assert.match(text, /RAM \d+ GB/);
   assert.doesNotMatch(computer({ run: () => { throw Error("none"); } }), /GPU/);
 });
@@ -123,7 +123,7 @@ test("a row whose name was misread is still told from the row the point stands i
   assert.equal(go("알림 소리", 263), null); assert.equal(go("댓글 알림", 215), null); assert.equal(go("전혀 다른 이름", 357, "꺼짐"), null);
 });
 // The app's own lines, run with a pretended bar, clock and shortcut table.
-const source = fs.readFileSync(path.join(__dirname, "../keyboard0911/app/main.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "../keyboard0914/app/main.js"), "utf8");
 const between = (a, b) => { const i = source.indexOf(a), j = source.indexOf(b, i); assert(i >= 0 && j > i, a); return source.slice(i, j); };
 function listening() {
   const c = { timers: [], sent: [], keys: new Map(), notes: [], stops: 0 };
@@ -256,7 +256,7 @@ test("the way back to the named row is known when the point is in another one", 
 });
 test("a model that insists on the named row presses in that row, not at its stray point", async () => {
   const { engine } = require("../core/adapter.cjs"), { MODEL } = require("../core/decision.cjs"),
-    { tool } = require("../upstream-0.9.11/app/commands");
+    { tool } = require("../upstream-0.9.14/app/commands");
   const line = (v, x, y, w, h = 14) => ({ v, x, y, w, h, words: [] });
   const items = [line("새 글 알림", 190, 200, 50), line("알림 소리", 187, 290, 44), line("조용한 시간", 190, 357, 50)];
   const say = JSON.stringify({ action: "click", row: "알림 소리", label: "켜짐", x: 739, y: 357, effect: "none" });

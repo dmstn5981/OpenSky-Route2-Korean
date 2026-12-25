@@ -7,7 +7,7 @@ const {
   readKey,
   listensOnOpen,
   reviewLevel,
-} = require("../upstream-0.9.11/app/providers.js");
+} = require("../upstream-0.9.14/app/providers.js");
 test("approved profile enables only custom loopback, offline Korean and standard review", () => {
   const p = build(true);
   assert.equal(p.provider, "custom");
@@ -33,7 +33,7 @@ test("keep a manual stop or a stricter review, reject redirection and inherited 
   ]) {
     assert.throws(() => validate({ ...build(true), ...bad }, true));
   }
-  // Only for the real profile, never for a test.
+  // Allowed by the person on 2026-12-23, only for the real profile.
   const never = { ...build(true), reviewMode: "never" };
   assert.equal(validate(never, true), never);
   assert.equal(never.reviewMode, "never");

@@ -19,6 +19,10 @@ const kinds =
   /(?:\s|^)(?:버튼|단추|링크|탭|메뉴|아이콘|항목|입력란|입력창|입력칸|검색창|검색란|텍스트|제목|스위치|토글|체크박스|칸|button|link|tab|menu|icon|item|field|box|switch|toggle|checkbox|text|title)(?=\s|$)/giu;
 const NEAR_X = 90;
 const NEAR_Y = 42;
+// Beyond that only where nothing at all is drawn at the point.
+const SLIP_X = 160;
+// Neighbours in one bar stand no further apart than this.
+const SIDE = 45;
 // How far a point can be off and still be a slip, for words that exist once.
 const FAR_Y = 130;
 
@@ -80,6 +84,14 @@ function likeness(a, b) {
   }
   return 1 - row[b.length] / Math.max(a.length, b.length);
 }
+const HAN = /[\u3400-\u9fff]/u;
+function garbled(o, name) {
+  if (!HAN.test(o.v) || HAN.test(name)) return false;
+  const words = String(o.v).split(/\s+/u).map(fold).filter(Boolean),
+    good = words.filter((w) => !HAN.test(w)).join(""),
+    bad = words.filter((w) => HAN.test(w)).join("");
+  return good.length >= 3 && (name.endsWith(good) || name.startsWith(good)) && Math.abs(name.length - good.length - bad.length) <= 2 && name.length > good.length;
+}
 // Every place where the named words were read. 3: these words and no others,
 // 2: among other words of a line, 1: a part of a long title or a misreading.
 function places(p, name) {
@@ -87,7 +99,7 @@ function places(p, name) {
   for (const o of p.items || []) {
     const v = fold(o.v);
     if (!v) continue;
-    if (v === name) found.push({ ...o, grade: 3 });
+    if (v === name) found.push({ ...o, grade: 3, alone: true });
     else if (name.length >= 2 && v.includes(name)) {
       const q = part(o, name);
       if (q) found.push({ ...q, grade: fold(q.v) === name ? 3 : 2 });
@@ -95,6 +107,8 @@ function places(p, name) {
       found.push({ ...o, grade: 1 });
     // A misreading, or simply a neighbour with a similar name: 월요일, 수요일.
     else if (alike(v, name) >= 0.72) found.push({ ...o, grade: 1, doubt: true });
+    // Chinese letters in the middle of a Korean page are Korean ones misread: "昌卜죽 케이크" is "맞춤 케이크" when the rest agrees.
+    else if (garbled(o, name)) found.push({ ...o, grade: 1, doubt: true, hurt: true });
   }
   return found;
 }
@@ -152,6 +166,12 @@ function inLine(p, name, x) {
 function whichRow(p, s, found) {
   const same = found.filter((o) => o.grade >= 2);
   if (same.length < 2) return null;
+  // The point stands on the name itself, and no other one stands in line with it, as
+  // the same button of every row or card does. A menu and a list that both lead there
+  // are no such rows, so the notes that are still being written change nothing.
+  const own = same.filter((o) => o.alone),
+    here = own.find((o) => Math.abs(o.x - s.x) <= Math.max(8, o.w / 2) && Math.abs(o.y - s.y) <= Math.max(6, o.h));
+  if (p.hasty && !s.row && here && !own.some((o) => o !== here && (Math.abs(o.x - here.x) <= 12 || Math.abs(o.y - here.y) <= 12))) return null;
   const said = fold(s.row),
     note = fold(s.note);
   const beside = (c) =>
@@ -172,6 +192,8 @@ function whichRow(p, s, found) {
       by((v) => alike(v, said) >= 0.72);
     return one && { ...one, sure: true };
   }
+  // The note that would tell is still being written.
+  if (p.hasty && s.note === undefined) throw new (require("./decision.cjs").Fault)("unfinished");
   return note.length >= 3 ? by((v) => v.length >= 3 && note.includes(v)) : null;
 }
 // Two syllables of a short name are misread now and then: 알림 소리 as 일렁 소리.
@@ -287,7 +309,9 @@ function namedRow(p, s, name) {
 // The point is on nothing, and a line or two beside it stands something that was
 // read badly but sounds more like the named words than all else on the page.
 function blurred(p, name, x, y) {
-  if (name.length < 4) return null;
+  // Three syllables need more: all but one sound the same, on this very line, and nothing else on the page like it.
+  const small = name.length === 3;
+  if (name.length < 3) return null;
   // With other words right under the point, only a long name is sure enough,
   // and only if those words have nothing to do with it.
   const long = name.length >= 10,
@@ -304,7 +328,7 @@ function blurred(p, name, x, y) {
       return { o, like: like >= 0.8 && numbers(v) !== numbers(name) ? 0 : like };
     })
     .sort((m, n) => n.like - m.like);
-  if (!a || a.like < (long ? 0.52 : 0.58) || (b && b.like > a.like - 0.15)) return null;
+  if (!a || a.like < (long ? 0.52 : small ? 0.8 : 0.58) || (b && b.like > a.like - (small ? 0.25 : 0.15)) || (small && !level(a.o, y))) return null;
   const e = box(a.o);
   return Math.max(e.l - x, x - e.r, 0) <= 30 &&
     // A short name a row further is a neighbour with a similar name.
@@ -321,6 +345,35 @@ function under(p, x, y) {
     if (w || !o.words?.length) out.push({ v: w ? w.v : o.v, line: o.v });
   }
   return out;
+}
+// Short words side by side, as in a bar of menus or a row of buttons. There the
+// words themselves are what is pressed, and the ground between them is nothing.
+function barred(p, o) {
+  const line = p.items.filter((q) => level(q, o.y) && Math.abs(q.h - o.h) <= 5 && fold(q.v).length <= 10).sort((a, b) => a.x - b.x),
+    at = line.findIndex((q) => Math.abs(q.x - o.x) <= q.w / 2),
+    apart = (a, b) => b.x - b.w / 2 - (a.x + a.w / 2) > SIDE;
+  if (at < 0) return false;
+  let from = at,
+    to = at;
+  while (from > 0 && !apart(line[from - 1], line[from])) from--;
+  while (to < line.length - 1 && !apart(line[to], line[to + 1])) to++;
+  return to - from >= 2;
+}
+// Nothing is drawn at the point: the coarse picture is of one shade all around it.
+function bare(p, x, y) {
+  const g = p.grid;
+  if (!g?.length || g.length < 2 + g[0] * g[1]) return false;
+  const cols = g[0], rows = g[1],
+    c = Math.min(cols - 1, Math.floor((x * cols) / 1000)),
+    r = Math.min(rows - 1, Math.floor((y * rows) / 1000));
+  let low = 255, high = 0;
+  for (let j = Math.max(0, r - 1); j <= Math.min(rows - 1, r + 1); j++)
+    for (let i = Math.max(0, c - 2); i <= Math.min(cols - 1, c + 2); i++) {
+      const v = g[2 + j * cols + i];
+      low = Math.min(low, v);
+      high = Math.max(high, v);
+    }
+  return high - low <= 2;
 }
 // The point already stands level with the row the model named, but the words it
 // names are not in that row. The same words in another row are another control.
@@ -346,6 +399,100 @@ function rowWithout(p, s, name) {
         : ""),
   };
 }
+// Two small syllables are often read as bits of letters and signs: 집중 as "지 八".
+// Such a scrap is no other word, so it says nothing against the name the model
+// reads there.
+function scrap(v, name, found) {
+  const t = v.normalize("NFC").replace(/\s/gu, "");
+  if (name.length > 3 || !/^\p{Script=Hangul}+$/u.test(name) || t.length > 5) return false;
+  return /\p{Script=Han}/u.test(t) || (/\p{Script=Hangul}/u.test(t) && /[^\p{L}\d]|[xXlI]/u.test(t))
+    ? found.some((o) => o.grade === 3)
+    : false;
+}
+// A name of one or two letters by itself is often not read at all, and the model
+// points at the middle its longer neighbours have. In a list or a column all
+// names start at the same place, so it is known where the short one stands.
+function column(p, name, x, y) {
+  if (name.length > 2 || !/^[\p{L}]+$/u.test(name) || p.items.some((o) => inside(o, x, y, 3))) return null;
+  const left = (o) => o.x - o.w / 2,
+    near = p.items.filter((o) => Math.abs(o.y - y) <= 6 * o.h && !level(o, y) && x >= left(o) && x <= o.x + o.w / 2 + 8 && fold(o.v).length >= 2),
+    row = (o) => near.filter((q) => Math.abs(left(q) - left(o)) <= 2);
+  const best = near.map(row).sort((a, b) => b.length - a.length)[0];
+  if (!best || best.length < 2 || best.length < near.length * 0.6) return null;
+  // Something else on this line starts in the column already.
+  const start = best.reduce((n, o) => n + left(o), 0) / best.length;
+  if (p.items.some((o) => level(o, y) && Math.abs(left(o) - start) <= 6)) return null;
+  const letter = best.map((o) => o.w / Math.max(1, o.v.length)).sort((a, b) => a - b)[Math.floor(best.length / 2)],
+    end = start + letter * name.length;
+  return x <= end ? null : { x: start + (letter * name.length) / 2, y };
+}
+// The days of a month stand in seven columns, one after the other. A few of them
+// that were read give the place of all, also of 2 or 9, which reading often
+// misses. The point has to lie on that month already.
+function monthOf(p, x, y) {
+  const days = [];
+  for (const o of p.items) {
+    const words = o.words?.length ? o.words.map((w) => ({ v: w.v, x: w.l + w.w / 2 })) : [{ v: o.v, x: o.x }];
+    for (const w of words) if (/^(?:[1-9]|[12]\d|3[01])$/u.test(w.v.trim())) days.push({ d: +w.v, x: w.x, y: o.y });
+  }
+  const line = (a) => {
+    // Least squares, once more without what lies off the line.
+    const fit = (q) => {
+      const n = q.length, mi = q.reduce((t, k) => t + k.i, 0) / n, mv = q.reduce((t, k) => t + k.v, 0) / n,
+        sq = q.reduce((t, k) => t + (k.i - mi) ** 2, 0);
+      return sq ? { b: q.reduce((t, k) => t + (k.i - mi) * (k.v - mv), 0) / sq, mi, mv } : null;
+    };
+    const f = fit(a);
+    return f && { step: f.b, at: (i) => f.mv + f.b * (i - f.mi) };
+  };
+  let best = null;
+  for (let o = 0; o < 7; o++) {
+    const cell = (d) => ({ c: (d - 1 + o) % 7, r: Math.floor((d - 1 + o) / 7) });
+    let on = days;
+    for (let i = 0; i < 3 && on.length >= 8; i++) {
+      const cx = line(on.map((k) => ({ i: cell(k.d).c, v: k.x }))), cy = line(on.map((k) => ({ i: cell(k.d).r, v: k.y })));
+      if (!cx || !cy || cx.step < 8 || cy.step < 12) { on = []; break; }
+      const keep = on.filter((k) => Math.abs(cx.at(cell(k.d).c) - k.x) <= 0.2 * cx.step && Math.abs(cy.at(cell(k.d).r) - k.y) <= 0.2 * cy.step);
+      if (keep.length === on.length) {
+        if (!best || on.length > best.n) best = { n: on.length, at: (d) => ({ x: cx.at(cell(d).c), y: cy.at(cell(d).r) }), dx: cx.step, dy: cy.step };
+        break;
+      }
+      on = keep;
+    }
+  }
+  if (!best || best.n < 8 || best.n < days.length * 0.7) return null;
+  const a = best.at(1), b = best.at(31),
+    left = days.reduce((n, k) => Math.min(n, k.x), 1000), right = days.reduce((n, k) => Math.max(n, k.x), 0);
+  return x >= left - best.dx && x <= right + best.dx && y >= a.y - best.dy && y <= b.y + best.dy ? best : null;
+}
+function dayOf(p, name, x, y) {
+  const d = /^(?:\d{1,2}월)?([1-9]|[12]\d|3[01])일?$/u.exec(name)?.[1];
+  const m = d && monthOf(p, x, y);
+  if (!m) return null;
+  const at = m.at(+d);
+  // On the cell already, or so far off that something else is meant.
+  if (Math.abs(at.x - x) <= 0.3 * m.dx && Math.abs(at.y - y) <= 0.3 * m.dy) return null;
+  return Math.abs(at.x - x) <= 2.6 * m.dx && Math.abs(at.y - y) <= 2.6 * m.dy ? at : null;
+}
+// The sign that turns a calendar to the next month is no text, so nobody read where it is. It stands level with the
+// name of the month, nearly always over the first or the last column of days.
+const TITLE = /^(?:(?:19|20)\d\d년)?(?:1[0-2]|0?[1-9])월$|^(?:19|20)\d\d[.\/-](?:1[0-2]|0?[1-9])\.?$|^[a-z]{3,9}(?:19|20)\d\d$/u;
+function turnOf(p, name, x, y) {
+  const way = /^(?:다음|이후)(?:달|월)?(?:로|보기)?$|^next(?:month)?$/u.test(name) ? 1 : /^(?:이전|지난|앞)(?:달|월)?(?:로|보기)?$|^prev(?:ious)?(?:month)?$/u.test(name) ? -1 : 0;
+  if (!way || p.items.some((o) => fold(o.v) === name && Math.abs(o.y - y) <= FAR_Y)) return null;
+  const titles = p.items.filter((o) => TITLE.test(fold(o.v)) && Math.abs(o.y - y) <= NEAR_Y && (x - o.x) * way > o.w / 2 && Math.abs(o.x - x) <= 220);
+  if (titles.length !== 1) return null;
+  const [t] = titles;
+  let month = null;
+  for (let down = 20; down <= 200 && !month; down += 20) month = monthOf(p, t.x, t.y + down);
+  if (!month) return null;
+  const across = Array.from({ length: 14 }, (_, i) => month.at(i + 1).x),
+    edge = way > 0 ? Math.max(...across) : Math.min(...across),
+    to = { x: Math.abs(edge - x) <= 1.2 * month.dx ? edge : x, y: t.y };
+  if (Math.abs(to.x - x) <= 5 && Math.abs(to.y - y) <= 5) return null;
+  // Tried there already without anything happening: then it is not there.
+  return (p.sent || []).some((a) => a.action?.includes("click") && Math.abs(a.x - to.x) <= 6 && Math.abs(a.y - to.y) <= 6 && a.feedbackInfo?.visible === "none") ? null : to;
+}
 function aim(p, s, action) {
   // A text box is chosen by its place. Its words are often a hint beside it.
   if (action === "fill" || !p.items?.length || !s?.label) return null;
@@ -367,7 +514,15 @@ function aim(p, s, action) {
     x: Math.max(0, Math.min(1000, Math.round(o.x))),
     y: Math.max(0, Math.min(1000, Math.round(o.y))),
   });
+  const day = dayOf(p, name, x, y);
+  if (day) return put(day);
+  const turn = turnOf(p, name, x, y);
+  if (turn) return put(turn);
   const found = places(p, name);
+  if (!found.some((o) => level(o, y) && Math.abs(o.x - x) <= NEAR_X)) {
+    const at = column(p, name, x, y);
+    if (at) return put(at);
+  }
   // Exactly the named words stand at the point, so it is right. Only a row that
   // was named as well and stands elsewhere says otherwise.
   const exact = found.find((o) => o.grade === 3 && inside(o, x, y, 2));
@@ -425,13 +580,22 @@ function aim(p, s, action) {
   };
   const other = under(p, x, y).filter(
     ({ v, line }) =>
-      (read && found.some((o) => o.doubt && o.v === line)) ||
-      (!name.includes(fold(v)) && !fold(v).includes(name)),
+      !scrap(line, name, found) &&
+      ((read && found.some((o) => o.doubt && o.v === line)) ||
+        (!name.includes(fold(v)) && !fold(v).includes(name))),
   );
+  // The named words stand once, in a bar of words level with the point, and the
+  // point itself is on bare ground: that press could do nothing at all.
+  const word = found.filter((o) => o.grade > 1);
+  if (word.length === 1 && word[0].grade === 3 && !other.length && level(word[0], y) && gap(word[0]).dx > 12 && gap(word[0]).dx <= SLIP_X && barred(p, word[0]) && bare(p, x, y))
+    return put(word[0]);
+  // The same with one letter misread, when nothing on the page carries the name better and nothing else in the bar is like it.
+  const bent = !word.length && name.length >= 5 ? found.filter((o) => o.doubt && level(o, y)) : [];
+  if (bent.length === 1 && !other.length && gap(bent[0]).dx > 12 && gap(bent[0]).dx <= SLIP_X && barred(p, bent[0]) && bare(p, x, y)) return put(bent[0]);
   const close = found
     // Words that only resemble the named ones are the same thing misread when
     // they are at the point. A row further they are the neighbour.
-    .filter((o) => gap(o).dx <= NEAR_X && gap(o).dy <= (o.doubt ? o.h * 0.6 : NEAR_Y))
+    .filter((o) => gap(o).dx <= NEAR_X && gap(o).dy <= (o.doubt && !o.hurt ? o.h * 0.6 : NEAR_Y))
     .sort((a, b) => b.grade - a.grade || score(a) - score(b));
   // In a named row that could not be read, almost the named words stand at the
   // point. The same words read better in the next row are that row's control.
@@ -451,7 +615,9 @@ function aim(p, s, action) {
     // A point beside the words of a wide button or a card can be right. It is
     // moved when it lies on other words, or just beside the named ones.
     const { dx, dy } = gap(a);
-    return other.length || (dy <= Math.max(12, a.h * 1.5) && dx <= 30)
+    // Level with the words of another line, and just beside them: the point fell into that row.
+    const inOther = a.hurt && (p.items || []).some((o) => level(o, y) && !level(a, o.y) && gap(o).dx <= 40 && fold(o.v).length >= 2);
+    return other.length || inOther || (dy <= Math.max(12, a.h * 1.5) && dx <= 30)
       ? put(a)
       : null;
   }
@@ -468,4 +634,4 @@ function settle(o, x, y) {
 const off = (x, y, on, named) => ({
   off: `x ${x}, y ${y} is on "${on.v.slice(0, 40)}". "${named.v.slice(0, 40)}" was read at x ${Math.round(named.x)}, y ${Math.round(named.y)}.`,
 });
-module.exports = { aim, places, fold };
+module.exports = { aim, places, fold, monthOf };

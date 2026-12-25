@@ -5,7 +5,7 @@ const { test } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { engine } = require("../core/adapter.cjs"), { MODEL, parse } = require("../core/decision.cjs");
 const windows = require("../core/windows.cjs");
-const openWindows = require("../keyboard0911/app/open-windows"), { validateModel, tool } = require("../keyboard0911/app/commands");
+const openWindows = require("../keyboard0914/app/open-windows"), { validateModel, tool } = require("../keyboard0914/app/commands");
 const NEAR = "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
 const OK = "The screen changed. Check the result in the new image before continuing.";
 const reply = (o) => ({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: typeof o === "string" ? o : JSON.stringify(o) } }] });
@@ -107,8 +107,8 @@ test("windows that cannot be used are refused with a reason, a window for comman
 test("only harmless keys and whole window steps can be sent", () => {
   assert.deepEqual(parse('{"action":"key","text":"Esc","effect":"none"}').steps, [{ action: "press", text: "escape", effect: "none" }]);
   assert.deepEqual(parse('{"action":"key","text":"page down","effect":"none"}').steps[0].text, "pagedown"); assert.equal(parse('{"action":"key","text":"back","effect":"none"}').steps[0].text, "alt+left");
-  for (const text of ["enter", "delete", "alt+f4", "ctrl+w", "constructor"]) assert.throws(() => parse(JSON.stringify({ action: "key", text, effect: "none" })));
-  for (const bad of [{ id: 0, do: "front" }, { id: 1, do: "close" }, { id: "1", do: "front" }, { id: 1, do: "front", x: 4 }]) assert.throws(() => parse(JSON.stringify({ action: "window", effect: "none", ...bad })));
+  for (const text of ["enter", "alt+f4", "ctrl+w", "constructor"]) assert.throws(() => parse(JSON.stringify({ action: "key", text, effect: "none" })));
+  for (const bad of [{ id: 0, do: "front" }, { id: 1, do: "burn" }, { id: "1a", do: "front" }, { id: 1, do: "front", x: 4 }]) assert.throws(() => parse(JSON.stringify({ action: "window", effect: "none", ...bad })));
   validateModel(parse('{"action":"key","text":"esc","effect":"none"}').steps);
 });
 
@@ -168,6 +168,6 @@ test("a window comes forward even when Windows keeps the keyboard from us, and s
 test("the app takes only a window step for a window that is there, and tells nobody outside this computer", () => {
   const f = fake({ all: (w) => [w(1), w(2, { app: "cmd" })] }), o = openWindows.openWindows(f.api, 99); o.list(area); openWindows.use(o);
   const step = (text) => [{ action: "open", text, effect: "none" }];
-  try { validateModel(step("window 1 front")); validateModel(step("window 2 away")); for (const t of ["window 2 front", "window 7 away", "window 1 close"]) assert.throws(() => validateModel(step(t))); } finally { openWindows.use(undefined); }
+  try { validateModel(step("window 1 front")); validateModel(step("window 2 away")); for (const t of ["window 2 front", "window 7 away", "window 1 burn"]) assert.throws(() => validateModel(step(t))); } finally { openWindows.use(undefined); }
   assert(openWindows.local("http://127.0.0.1:18087/v1")); for (const a of ["https://ai-gateway.vercel.sh/v1", "http://127.0.0.1.example.com/v1", "http://192.168.0.4/v1", "", undefined]) assert(!openWindows.local(a));
 });

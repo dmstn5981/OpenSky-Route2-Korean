@@ -1,4 +1,4 @@
-﻿param([switch]$CheckOnly,[switch]$TestUI,[switch]$Original,[switch]$Basalt,[switch]$Remote,[switch]$Clear)
+﻿param([switch]$CheckOnly,[switch]$TestUI,[switch]$Original,[switch]$Basalt,[switch]$Remote,[switch]$Nearby,[switch]$Clear)
 $ErrorActionPreference='Stop'
 $homeDir=$PSScriptRoot
 # The Node.js named in local.json, or else the installed one.
@@ -8,7 +8,7 @@ $runner=Join-Path $homeDir 'portable.cjs'
 $binary=Join-Path $homeDir 'app\Opensky.exe'
 $profileDir=Join-Path $homeDir 'profile'
 $fixedExe=Join-Path $homeDir 'runtime099\electron.exe'
-$fixedApps=@(Join-Path $homeDir 'keyboard0911')
+$fixedApps=@(Join-Path $homeDir 'keyboard0914')
 function Get-FixedApp([string]$CommandLine) {
     foreach($folder in $fixedApps){ if($CommandLine -match ([regex]::Escape($folder)+'["\s]')){ return $folder } }
 }
@@ -18,6 +18,8 @@ if(-not $Original){$flavor=@('--ime-fix')}
 if($Basalt -and -not $Original){$flavor+='--basalt'}
 # A service on the internet that the person chose: it can cost money and gets pictures of the screen.
 elseif($Remote -and -not $Original){$flavor+='--remote'}
+# Another model server on this computer, for smaller graphics cards. local.json names it.
+elseif($Nearby -and -not $Original){$flavor+='--nearby'}
 function Show-OpenSkyNotice([string]$Text) {
     Add-Type -AssemblyName System.Windows.Forms
     [void][System.Windows.Forms.MessageBox]::Show($Text,'OpenSky · 비공식 수정판',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Information)
@@ -32,7 +34,7 @@ if($CheckOnly) {
     exit $LASTEXITCODE
 }
 $created=$false
-$mutex=[System.Threading.Mutex]::new($true,'Local\OpenSky_Modified_0911',[ref]$created)
+$mutex=[System.Threading.Mutex]::new($true,'Local\OpenSky_Modified_0914',[ref]$created)
 try{
     if(-not $created) {
         # The first instance owns the local servers. Do not create another one.
@@ -77,6 +79,7 @@ try{
             13 {'실행 파일 또는 모델 파일을 확인할 수 없습니다. 앱을 시작하지 않았습니다.'}
             14 {'모델 또는 음성 서버가 중단됐습니다. 트레이에서 이 버전을 종료한 뒤 GPU 여유를 확인해 주세요.'}
             17 {'연결할 서버나 키가 아직 없습니다. Set-RemoteKey.ps1을 열어 직접 넣은 뒤 다시 켜 주세요. 앱을 시작하지 않았고, 인터넷으로 보낸 것도 없습니다.'}
+            18 {'이 PC의 다른 모델 서버가 정해져 있지 않습니다. local.json에 server와 serverModel을 적어 주세요. 설명서는 docs\PC-사양별-설정.md에 있습니다.'}
             default {'실행을 마치지 못했습니다. 이 폴더의 results\current.json에서 상태를 확인해 주세요.'}
         }
         Show-OpenSkyNotice $message

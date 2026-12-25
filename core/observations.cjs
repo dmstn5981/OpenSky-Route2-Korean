@@ -1,5 +1,5 @@
 "use strict";
-const { named } = require("../keyboard0911/app/controls/cost.js");
+const { named } = require("../keyboard0914/app/controls/cost.js");
 // All state lives inside the parent-linked, single-use request chain. No
 // extra provider, goal router, persistent history or executable data.
 const reviewPrefix =
@@ -140,6 +140,39 @@ function readBefore(p) {
   }
   return out.join("\n");
 }
+// The text reader gives a list of names and a list of prices. What stands at the
+// same height belongs together far more often, so it is told that way.
+function inRows(items, words = "") {
+  const lines = words ? new Set(words.split("\n")) : null,
+    left = lines ? new Set(lines) : new Set(),
+    rows = [];
+  for (const o of [...items].sort((a, b) => a.y - b.y)) {
+    if (lines && !lines.has(o.v)) continue;
+    left.delete(o.v);
+    const row = rows.at(-1);
+    if (row && Math.abs(row.y - o.y) <= Math.max(3, Math.min(row.h, o.h || 0) * 0.45)) row.list.push(o);
+    else rows.push({ y: o.y, h: o.h || 0, list: [o] });
+  }
+  return [...rows.map((r) => r.list.sort((a, b) => a.x - b.x).map((o) => o.v).join(" | ")), ...left].join("\n");
+}
+// What stood where, kept for later steps. A row with something secret in it goes whole.
+const placesOf = (items) => {
+  const bad = new Set(inRows(items).split("\n").filter((r) => hidden.test(compact(r))).flatMap((r) => r.split(" | ")));
+  return items.filter((o) => compact(o.v) && !bad.has(o.v)).slice(0, 160).map((o) => ({ v: compact(o.v), x: o.x, y: o.y, w: o.w || 0, h: o.h || 0 }));
+};
+// Rows of the full screen that a close-up cuts in two.
+function cutRows(p) {
+  const zoom = p.detail && p.sent.at(-1),
+    b = zoom?.box;
+  if (!b || !zoom.items?.length) return "";
+  const near = zoom.items.filter((o) => o.y >= b.y && o.y <= b.y + b.h),
+    out = (o) => o.x - o.w / 2 < b.x || o.x + o.w / 2 > b.x + b.w;
+  return inRows(near)
+    .split("\n")
+    .filter((row) => row.includes(" | ") && near.some((o) => out(o) && row.includes(o.v)))
+    .slice(0, 16)
+    .join("\n");
+}
 function addObservation(p, reading) {
   const words = typeof reading === "string" ? reading : reading?.words || "";
   const targets = Array.isArray(reading?.targets) ? reading.targets : [];
@@ -147,6 +180,9 @@ function addObservation(p, reading) {
   p.words = evidence(reading?.focus || words);
   // Every line that was read. The focus is only a short form of it.
   p.whole = linesOf(words || reading?.focus).join("\n").slice(0, 2400);
+  // The short ones are left out above. An opened list may hold nothing else.
+  p.places = placesOf(p.items);
+  p.short = [...new Set(p.items.map((o) => compact(o.v || "")).filter((x) => x.length <= 3 && /[\p{L}\d]/u.test(x)))].join("\n").slice(0, 600);
   if (require("./finish.cjs").reads(p.context.goal)) {
     const before = readBefore(p);
     if (before)
@@ -155,12 +191,20 @@ function addObservation(p, reading) {
         now: "This text was already read above or before this view, by a rough text reader. Do not go back up to read it again. Scroll on down, or give the answer from it and this image when the end is reached.",
       };
   }
-  if (words) p.context.untrustedOCR = words;
+  if (words) p.context.untrustedOCR = inRows(p.items, words);
+  const { meant, statedDay } = require("./figures.cjs"),
+    days = meant(p.context.goal, [words, ...p.sent.map((s) => s.whole || s.words)].map((t) => statedDay(t)).find(Boolean) || new Date());
+  if (days) p.context.daysMeant = days;
+  const cut = cutRows(p);
+  if (cut) p.context.untrustedRowsOnFullScreen = cut;
   if (targets.length) {
-    p.context.untrustedOCR = words
-      .split("\n")
-      .filter((t) => !targets.some((a) => a[0] === t))
-      .join("\n");
+    p.context.untrustedOCR = inRows(
+      p.items,
+      words
+        .split("\n")
+        .filter((t) => !targets.some((a) => a[0] === t))
+        .join("\n"),
+    );
     const rows = (reading?.rows || []).filter(([, label, x, y]) =>
       targets.some(([v, x1, y1]) => label === v && x === x1 && y === y1),
     );
@@ -171,9 +215,21 @@ function addObservation(p, reading) {
     );
     if (left.length) p.context.untrustedTextCenters = left;
   }
-  require("./panel.cjs").watch(p, targets);
+  const panel = require("./panel.cjs");
+  panel.watch(p, targets);
+  if (p.turns?.length) p.context.switchedSoFar = panel.standing(p);
   const prior = [],
-    had = new Set();
+    had = new Set(),
+    acts = p.sent.length ? require("./progress.cjs").history(p) : [],
+    opened = require("./lists.cjs").openers(acts),
+    like = panel.like;
+  // The view on which an entry of an opened list was taken: the list itself said
+  // nothing more than its choices.
+  const took = (i) => {
+    const k = acts.findIndex((a) => a.index === i),
+      list = k > 0 && acts[k].action === "click" && opened.get(acts[k - 1]);
+    return !!list && !!acts[k].label && list.some((l) => like(l, acts[k].label.replace(/\s/gu, "")) >= 0.6);
+  };
   for (let i = p.sent.length - 1; i >= 0; i--) {
     const row = p.sent[i];
     if (
@@ -182,7 +238,12 @@ function addObservation(p, reading) {
       !had.has(row.words)
     ) {
       had.add(row.words);
-      prior.push({ before: i + 1, read: visit(p, i) });
+      if (took(i)) continue;
+      const there = rowsThere(p, i),
+        read = there ?? visit(p, i);
+      // Only values in boxes, and the same page came again after it.
+      if (!read || (there !== null && acts.find((a) => a.index === i)?.size !== "page" && !there.split(" · ").some((r) => normalized(r).length >= 12))) continue;
+      prior.push({ before: i + 1, read });
     }
     if (prior.length >= 5) break;
   }
@@ -234,6 +295,9 @@ function conflicts(p, text) {
   const corpus = tokens(visual);
   for (const a of tokens(text)) {
     if (visual.includes(a) || p.context.goal.includes(a)) continue;
+    // Another verb or another day of the week is no misread name. The answer
+    // says in its own words what the page says in others.
+    if (/(?:니다|세요|[어아해여]요|까요|네요|지요|죠)$|^[월화수목금토일]요일/u.test(a)) continue;
     for (const b of corpus) {
       if (a.length !== b.length || a.at(-1) !== b.at(-1)) continue;
       let diff = 0;
@@ -284,6 +348,32 @@ function unclear(p, text) {
     if (!p.sent.some((s) => s.action === "zoom" && Math.abs(s.x - x) < 60 && Math.abs(s.y - y) < 25)) return { said, seen, x, y };
   }
   return null;
+}
+// The same from where things stood. What stands in two other views at the same
+// place is a menu, a title or the label of a box. The rest stays in its rows: a
+// name and what is said about it belong together. Null when places are not known.
+function rowsThere(p, i) {
+  const { like } = require("./panel.cjs"),
+    s = p.sent[i],
+    others = [p.places, ...p.sent.filter((x, k) => k !== i && x.words !== s.words && x.places?.length).map((x) => x.places).slice(-4)].filter((l) => l?.length);
+  if (!s.places?.length || others.length < 2) return null;
+  // Two neighbours are sometimes read as one line, so a part of it counts too.
+  const flat = (v) => normalized(v) || v,
+    at = (l, o) => l.some((q) => Math.abs(q.y - o.y) <= 4 && Math.abs(q.x - o.x) <= Math.max(5, (q.w + o.w) * 0.4) && (like(q.v, o.v) >= 0.6 || flat(q.v).includes(flat(o.v)))),
+    own = s.places.filter((o) => others.filter((l) => at(l, o)).length < Math.min(2, others.length));
+  // The numbers and names of days in a calendar say nothing by themselves.
+  const once = new Set(),
+    rows = inRows(own).split("\n").filter((r) => r && !r.split(" | ").every((v, _, l) => l.length > 2 && v.length <= 2) && !once.has(normalized(r)) && once.add(normalized(r)));
+  // Only a value in a box or a mark was another one: the page itself stands here now.
+  if (rows.join("").length < 8 && s.places.filter((o) => at(p.places || [], o)).length >= s.places.length * 0.6) return "";
+  if (!rows.length) return null;
+  const goal = String(p.context?.goal || "").split(/\s+/u).map(normalized).filter((w) => w.length > 1).map((w) => w.slice(0, Math.max(2, Math.ceil(w.length * 0.6)))),
+    weight = (r) => (r === rows[0] ? 4 : 0) + (goal.some((w) => normalized(r).includes(w)) ? 2 : 0) + (/\d/.test(r) ? 1 : 0),
+    kept = new Set();
+  let room = 220;
+  // The heading first. When it is too much, the rows about the request and those with numbers count most.
+  for (const r of [...rows].sort((a, b) => weight(b) - weight(a))) if ((room -= r.length + 3) >= 0) kept.add(r);
+  return rows.filter((r) => kept.has(r)).join(" · ");
 }
 // The lines that only this view had. Menus and side lists stand on every page of
 // a site and say nothing about what was on this one.

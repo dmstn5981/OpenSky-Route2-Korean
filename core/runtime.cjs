@@ -1,8 +1,9 @@
 "use strict";
 const path = require("node:path"),
   fs = require("node:fs"),
-  net = require("node:net");
-const { spawn, execFileSync } = require("node:child_process");
+  net = require("node:net"),
+  os = require("node:os");
+const { spawn, spawnSync, execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto"),
   { setTimeout: delay } = require("node:timers/promises");
 const { need, MODEL, Fault } = require("./decision.cjs");
@@ -10,7 +11,7 @@ const { server, healthy } = require("./adapter.cjs");
 const home = path.resolve(__dirname, ".."),
   voiceDir = path.join(home, "voice");
 const voiceFile = path.join(voiceDir, "whisper-server.exe");
-const modelHome = require("./local.cjs").folder("bxd", ["engines", "bxd"]);
+const modelHome = require("./own.cjs").folder("bxd", ["engines", "bxd"]);
 const bxd = path.join(modelHome, "build", "bxd.exe");
 const names = [
   "muse_glimmer_1_5_30b_blackwell_win12g_dflash.gguf",
@@ -73,7 +74,52 @@ const childOptions = (cwd, environment = env()) => ({
   stdio: ["pipe", "ignore", "ignore"],
   env: environment,
 });
+// Who listens on the three ports, and whether bxd.exe runs at all. Two small
+// tools of Windows tell that in a quarter of a second. Its management service
+// took nine seconds for the same on a busy evening, three times in one start.
+// It is asked only when there is something to look at more closely: null.
+function glance(netstat, processes, ram, self = process.pid) {
+  if (netstat.status !== 0 || typeof netstat.stdout !== "string") return null;
+  const rows = netstat.stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim().split(/\s+/))
+      .filter((c) => c[0] === "TCP" && c[2]?.endsWith(":0") && /^\d+$/.test(c.at(-1))),
+    on = (port) => rows.filter((c) => c[1].endsWith(":" + port));
+  // An answer without any row at all is no answer.
+  if (!rows.length) return null;
+  if (processes.status !== 1 || /\d\s+bxd\.exe\s*$/im.test(processes.stdout || "")) return null;
+  const door = on(18081),
+    pid = door.length ? Number(door[0].at(-1)) : null;
+  if (door.length > 1 || (pid !== null && pid !== self)) return null;
+  return {
+    pid,
+    ip: door[0]?.[1].slice(0, -6) ?? null,
+    exe: null,
+    cmd: null,
+    bxdCount: 0,
+    count: door.length,
+    adapter: on(18087).length,
+    asr: on(18088).length,
+    ram,
+  };
+}
 function owner() {
+  const ask = (file, args) =>
+    spawnSync(path.join(system, file), args, {
+      env: env(),
+      windowsHide: true,
+      timeout: 5000,
+      encoding: "latin1",
+    });
+  return (
+    glance(
+      ask("netstat.exe", ["-ano"]),
+      ask("qprocess.exe", ["bxd.exe"]),
+      Math.round(os.freemem() / 1048576),
+    ) ?? closely()
+  );
+}
+function closely() {
   // Fixed query. No voice, screen, generated text, or external data enters a shell command.
   const script = [
     '$ErrorActionPreference="Stop"',
@@ -210,27 +256,36 @@ function localVoice(threads = 12, mode = "turbo", port = 18088) {
 // for the 550 MiB guard, display growth and measurement noise. Require
 // another 460 MiB at warm admission, before the first image. CUDA speech
 // retains the original floor, with an extra desktop reserve in this build.
-// The large speech model takes 1,370 MiB of the graphics card. In a live run
-// with the small one, 2,277 MiB stayed free at the least.
-const VOICE_MIB = 1370;
+// The large speech model takes 1,067 MiB of the graphics card when it is loaded
+// and 1,245 MiB from its first sentence on.
+const VOICE_MIB = 1250;
 // Basalt is the optional second engine (core/basalt.cjs). It asks for its room
 // when it needs it, so what must stay free beside it is counted differently.
 // tight: below it the large speech model gives its memory back. over: below it
 // the assistant ends. Basalt takes about 200 MiB more while it looks at a
 // picture and keeps 256 for others, so it is fine with less.
+// beside: what stays free next to the large speech model when it is chosen. The
+// goal is about 1.3 GB left in the Task Manager. That is 1,000 MiB here,
+// because Windows counts some 300 MiB as free that nobody can have.
+// ram: ordinary memory that must be free at the start. Basalt keeps 3.6 GB of
+// it, the usual engine more.
 const ENGINES = {
-  bxd: { cold: 13400, beside: 750, tight: 650, over: 550, patience: 200000 },
-  basalt: { cold: 13400, beside: 750, tight: 480, over: 300, patience: 400000 },
+  bxd: { cold: 13400, beside: 750, tight: 650, over: 550, patience: 200000, ram: 13500 },
+  basalt: { cold: 13400, beside: 950, tight: 480, over: 300, patience: 400000, ram: 7000 },
   // A service on the internet (core/remote.cjs). The graphics card holds only the
   // speech model, so a full or warm card is no reason to refuse or to end.
   remote: { cold: 0, ram: 5500, beside: 750, tight: 480, over: 0, patience: 15000, remote: true },
+  // Another model server on this computer (core/nearby.cjs), which the person starts and which has its memory already.
+  nearby: { cold: 0, ram: 5500, beside: 750, tight: 480, over: 0, patience: 120000, remote: true },
 };
 // Whether the speech model has to change. A dip while a window opens is over
 // after a moment and is no reason. It comes back once there is lasting room,
 // and each time it had to go it waits twice as long before that.
 const DIPS = 3,
   RETURN = 12;
-function keeper(room, need = VOICE_MIB + room.beside + 100) {
+// Readings of the card in a row that may fail, about a minute.
+const BLIND = 24;
+function keeper(room, need = VOICE_MIB + room.beside) {
   let low = 0,
     high = 0,
     wait = RETURN;
@@ -268,8 +323,7 @@ function admit(state, g, mode, engine = "bxd") {
     !state.asr && !state.adapter && !state.bxdCount && !state.count,
     "occupied",
   );
-  const { remote, ram = 13500 } = ENGINES[engine];
-  need(g.free >= budget.cold && (remote || g.temp < 77) && state.ram >= ram, "headroom");
+  need(g.free >= budget.cold && (ENGINES[engine].remote || g.temp < 77) && state.ram >= ENGINES[engine].ram, "headroom");
   return true;
 }
 // The speech process, and the change it can make while it runs: between the
@@ -433,13 +487,17 @@ async function start({
       await available(18081);
       notify("loading");
       if (basalt) {
-        second = await basalt.launch(spawnLocal, env());
+        second = await basalt.launch(spawnLocal, env(), (why) =>
+          notify("fault", { why, ram: Math.round(os.freemem() / 1048576) }),
+        );
         model = second.child;
       } else model = spawnLocal(bxd, bxdArgs, modelHome);
       const keep = keeper(room);
+      let blind = 0;
       guard = setInterval(() => {
         try {
           const q = gpu();
+          blind = 0;
           notify("telemetry", { ...q, speech: voice?.mode });
           bad = q.free < room.over ? bad + 1 : 0;
           // Give the memory back before the assistant has to stop for it. Only
@@ -451,7 +509,9 @@ async function start({
             if (q.temp >= 83) void voice?.smaller();
           } else if (q.temp >= 83 || bad >= 3) fatal("memory");
         } catch {
-          fatal("telemetry");
+          // A reading can fail while the computer is short of memory. That
+          // alone is no reason to end a running assistant.
+          if (++blind >= BLIND) fatal("telemetry");
         }
       }, 2500);
       await awaitOn(
@@ -469,7 +529,14 @@ async function start({
       );
     } else
       need(!exclusiveModel && s.bxdCount === 1 && matching(s), "wrong_server");
-    const health = await healthy();
+    // The check above holds this process up. A connection that was kept open can
+    // be gone afterwards, so a failed first try is no answer.
+    let health;
+    for (let i = 0; !health; i++)
+      health = await healthy().catch((e) => {
+        if (i >= 3) throw e;
+        return delay(300);
+      });
     need(
       basalt
         ? basalt.fits(health)
@@ -523,7 +590,7 @@ async function start({
       readWords: textReader?.readWords,
       look: view?.look,
       // Basalt keeps the rules of the last question by itself.
-      keeps: !!basalt,
+      lanes: true, keeps: !!basalt,
       remember,
       // A service is not spared by looking at the own graphics card.
       rest: second?.rest ?? require("./pace.cjs").pacer({ sample: gpu }),
@@ -533,6 +600,8 @@ async function start({
       adapter.once("error", fail);
       adapter.listen({ host: "127.0.0.1", port: 18087, exclusive: true }, ok);
     });
+    // The first request would otherwise wait until all rules are read.
+    adapter.prepare?.();
     watch = setInterval(() => {
       try {
         process.kill(pid, 0);
@@ -577,6 +646,7 @@ module.exports = {
   awaitOn,
   admit,
   waitForSpace,
+  glance,
   owner,
   matching,
   start,

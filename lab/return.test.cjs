@@ -61,17 +61,21 @@ test("a different source, a changed option and a subsequent explicit request sta
     ),
     "",
   );
-  // Back on the first page for a second time: asked, and allowed when meant.
+  // Back on the first page after another trip: one more visit goes out at once.
   const p = make([
     first,
     back,
     saved("A", panel, x, y + 120),
     saved("C", "새 전시실\n서쪽 3번 통로", 812, 650),
   ]);
-  assert.equal(decide(p), "pressed");
-  p.asked = [{ code: "pressed", tried: go(x, y) }];
-  assert.equal(decide(p), "pressed");
-  assert.equal(decide(p, { ...go(x, y), again: true }), "");
+  assert.equal(decide(p), "");
+  // The very trip just made is asked about, and so it is when another place was asked about before.
+  const q = make([first, back]);
+  q.asked = [{ code: "pressed", tried: go(x, y + 200) }];
+  assert.equal(decide(q), "pressed");
+  q.asked = [{ code: "pressed", tried: go(x, y) }];
+  assert.equal(decide(q), "");
+  assert.equal(decide(q, { ...go(x, y), again: true }), "");
   assert.equal(decide(p, { ...go(x, y + 200), again: true }), "");
   assert.equal(decide(make([])), "");
 });

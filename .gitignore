@@ -18,7 +18,8 @@
 /voice/
 /core/readers.json
 node_modules/
-/keyboard0911/vendor/
+/keyboard0914/vendor/
+/scene/
 *.exe
 *.dll
 *.pdb

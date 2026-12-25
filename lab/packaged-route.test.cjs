@@ -1,17 +1,19 @@
 "use strict";
+// These replies are counted. The short look before the check has its own test.
+process.env.LAB_LONG_CHECK = "1";
 // The application modules are the byte-identical files from the signed ZIP.
 // No model or display is accessed. Only the responses, frames and driver are synthetic.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   CustomGateway,
-} = require("../upstream-0.9.11/app/vercel.js");
+} = require("../upstream-0.9.14/app/vercel.js");
 const {
   validateModel,
-} = require("../upstream-0.9.11/app/commands.js");
+} = require("../upstream-0.9.14/app/commands.js");
 const {
   endpoint,
-} = require("../upstream-0.9.11/app/local-services.js");
+} = require("../upstream-0.9.14/app/local-services.js");
 const { engine } = require("../core/adapter.cjs");
 const { build } = require("../core/profile.cjs");
 const { plan } = require("../portable.cjs");

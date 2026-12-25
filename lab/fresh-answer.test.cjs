@@ -1,10 +1,12 @@
 "use strict";
+// These replies are counted. The short look before the check has its own test.
+process.env.LAB_LONG_CHECK = "1";
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
 const { MODEL, parse, requestFor } = require("../core/decision.cjs");
 const { engine } = require("../core/adapter.cjs");
 const { checks, same } = require("./same.cjs");
-const { tool } = require("../upstream-0.9.11/app/commands");
+const { tool } = require("../upstream-0.9.14/app/commands");
 const user = () => ({
   role: "user",
   content: [

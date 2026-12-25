@@ -1,7 +1,7 @@
 "use strict";
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const {parse,deliver,fromHistory,MODEL}=require("../core/decision.cjs");
-const {tool}=require("../upstream-0.9.11/app/commands.js");
+const {tool}=require("../upstream-0.9.14/app/commands.js");
 const {addObservation}=require("../core/observations.cjs");
 function rig(goal="화면 항목을 살펴보고 내용만 알려줘."){
  const messages=[],records=new Map(),body={model:MODEL,tools:[{type:"function",function:tool}],messages};

@@ -1,7 +1,7 @@
 "use strict";
 // Screens that keep moving. No window, no input device.
 const { test } = require("node:test"), assert = require("node:assert/strict");
-const { Guard } = require("../keyboard0911/app/controls/guard");
+const { Guard } = require("../keyboard0914/app/controls/guard");
 // `same` says which comparison holds: the wide patch, or only the thing itself.
 function make({ core = true, ink = true, letter = false, window = "w" } = {}) {
   const log = [];

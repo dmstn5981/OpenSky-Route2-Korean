@@ -1,10 +1,12 @@
 "use strict";
+// These replies are counted. The short look before the check has its own test.
+process.env.LAB_LONG_CHECK = "1";
 const test=require("node:test");
 const assert=require("node:assert/strict");
 const {engine}=require("../core/adapter.cjs");
 const {MODEL,parse,deliver,fromHistory,requestFor}=require("../core/decision.cjs");
 const {checks,same}=require("./same.cjs"),{MOST}=require("../core/finish.cjs");
-const {tool,validateModel}=require("../upstream-0.9.11/app/commands");
+const {tool,validateModel}=require("../upstream-0.9.14/app/commands");
 const fresh=(frame,goal="안내판 두 곳을 비교해 더 적은 쪽과 차이를 알려 줘.")=>({role:"user",content:[{type:"text",text:goal},{type:"image_url",image_url:{url:"data:image/jpeg;base64,"+Buffer.from(frame).toString("base64")}}]});
 const body=(g)=>({model:MODEL,tools:[{type:"function",function:tool}],messages:[{role:"system",content:"policy"},fresh("one",g)]});
 const point=(label,x=200,y=570)=>({action:"click",label,x,y,effect:"none"});

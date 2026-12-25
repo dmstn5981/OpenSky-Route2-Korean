@@ -5,7 +5,7 @@ const { test } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { engine } = require("../core/adapter.cjs"), { MODEL, parse } = require("../core/decision.cjs");
 const { wantsContent, deep } = require("../core/finish.cjs");
-const { tool } = require("../upstream-0.9.11/app/commands");
+const { tool } = require("../upstream-0.9.14/app/commands");
 const EDGE = "Could not verify scrolling in this direction. This may be the end of the page, or the wheel was over another area. Use what is visible, or scroll at another place with x,y.";
 const OK = "The screen changed. Check the result in the new image before continuing.";
 const AWAY = "Something else may have the keyboard now. Inspect the new image before continuing. Remaining actions were skipped.";
@@ -17,7 +17,7 @@ const fill = (x, y, text) => ({ action: "fill", x, y, text, submit: true, effect
 // A page: `light` moves every cell by its number, `words` are what is read there.
 const page = (light, words) => ({ light, words });
 const context = (q) => {
-  const t = q.messages[1].content.filter((c) => c.type === "text").at(-1).text;
+  const t = q.messages.at(-1).content.filter((c) => c.type === "text").at(-1).text;
   return JSON.parse(t.split("\n")[0]);
 };
 // `pages[n]` is seen after n inputs, `report(n)` is what the app says to input n.
@@ -102,7 +102,7 @@ test("one place that took none of three different words is left alone", async ()
   assert.equal(r.sent.length, 3); assert(r.meters.some((m) => m.refused?.includes("same_field")));
 });
 test("the app waits a moment for a box before it types, and not when one is there", async () => {
-  const { Guard } = require("../keyboard0911/app/controls/guard");
+  const { Guard } = require("../keyboard0914/app/controls/guard");
   const waits = async (opensAt, field = { id: "f", x: 280, y: 20, width: 200, height: 30 }) => {
     let time = 0, shot = 0;
     const guard = new Guard({
@@ -166,7 +166,7 @@ test("many long notes do not fill the model's window", async () => {
   assert(notes.at(-1) > 300); assert(notes[0] <= 120); assert(notes.reduce((a, b) => a + b) < 4500, String(notes));
 });
 test("the app too holds back typing only in the box where text did not show", async () => {
-  const { Guard } = require("../keyboard0911/app/controls/guard");
+  const { Guard } = require("../keyboard0914/app/controls/guard");
   const tries = async (placed) => {
     const guard = new Guard({
       access: { close() {}, async run() { return true; }, async focus() { return { window: "w" }; } },

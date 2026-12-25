@@ -1,11 +1,23 @@
 "use strict";
 // The local engine can notice a dropped streamed response while decoding.
 // The desktop receives one complete response. No partial message can act.
-const { need, MODEL } = require("./decision.cjs");
-async function readCompletion(response, signal, mark = () => {}) {
+const { need, Fault, MODEL } = require("./decision.cjs");
+async function readCompletion(response, signal, mark = () => {}, watch = null) {
   let haveDelta = false,
     haveOutput = false;
   signal.throwIfAborted();
+  // The door in front of the engine says which of the two it was.
+  need(response.status !== 507, "memory");
+  need(response.status !== 503, "gone");
+  if (response.status === 413) {
+    const said = await response.json().catch(() => null);
+    throw Object.assign(new Fault("long"), { over: Number(said?.error?.over) || 800 });
+  }
+  // A service or another local server says why it cannot answer (core/remote.cjs).
+  if (response.status === 400) {
+    const told = await response.json().catch(() => null);
+    need(!/^service_[a-z]+$/u.test(told?.error), told?.error);
+  }
   need(
     response.ok &&
       response.body &&
@@ -86,6 +98,8 @@ async function readCompletion(response, signal, mark = () => {}) {
         "response",
       );
       content += d.content;
+      // The first words of an answer can already settle the next step.
+      if (d.content && watch) watch(content);
     }
     if (c.finish_reason != null) {
       need(

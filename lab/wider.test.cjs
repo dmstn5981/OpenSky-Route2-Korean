@@ -4,7 +4,7 @@
 const { test } = require("node:test"), assert = require("node:assert/strict");
 const { engine } = require("../core/adapter.cjs"), { MODEL, parse, pace } = require("../core/decision.cjs");
 const windows = require("../core/windows.cjs"), wider = require("../core/wider.cjs"), helpers = require("../core/helpers.cjs"), finish = require("../core/finish.cjs");
-const openWindows = require("../keyboard0911/app/open-windows"), { tool, validateModel } = require("../keyboard0911/app/commands");
+const openWindows = require("../keyboard0914/app/open-windows"), { tool, validateModel } = require("../keyboard0914/app/commands");
 const { checks, same } = require("./same.cjs");
 const NONE = "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
 const OK = "The screen changed. Check the result in the new image before continuing.";
@@ -139,7 +139,10 @@ test("an engine that remembers the rules is not reminded of them between two ste
   const run = (keeps) => play({ goal: "이용 안내 열어 줘", keeps, say: (c, n) => (n > 3 ? { action: "result", text: "이용 안내를 열었습니다." } : spot(n)), run: (_, s) => { s.light += 4 + s.turn++; return OK; }, words: (s) => "화면 " + s.light });
   const pictures = (r) => r.early.filter((q) => JSON.stringify(q).includes("data:image")).length, bare = (r) => r.early.length - pictures(r);
   const a = await run(false), b = await run(true);
-  assert.equal(pictures(a), pictures(b)); assert(bare(a) >= 3, String(bare(a))); assert.equal(bare(b), 0); assert.equal(a.sent.length, b.sent.length);
+  assert.equal(pictures(a), pictures(b)); assert(bare(a) >= 3, String(bare(a))); assert.equal(a.sent.length, b.sent.length);
+  // It only looks at the rules of the other strength now and then, so that neither is dropped, and at both after the answer.
+  const strengths = b.early.filter((q) => !JSON.stringify(q).includes("data:image")).map((q) => q.reasoning_effort);
+  assert(strengths.length <= 1 + 2, strengths.join()); assert.deepEqual(strengths.slice(-2), ["medium", "low"]);
 });
 test("one plain fact that stands on the picture is told at once, a choice is still held against the goal", async () => {
   const run = async (goal, text) => { const r = await play({ goal, words: () => "글쓰기 강좌\n수강료 35,000원", say: () => ({ action: "result", text }) }); return r.meters.some((m) => JSON.stringify(m).includes('"check"')); };
@@ -154,6 +157,17 @@ test("a control that did nothing twice is dead wherever it is shown, until somet
   const history = require("../core/progress.cjs").history({ sent: [act({}, 0)] });
   assert.equal(history.length, 1); assert.equal(dead([act({}, 0)]), false);
   assert.equal(dead([act({}, 0), { action: "window", id: 1, do: "front" }, act({}, 1)]), false);
+});
+test("a press that went past the words does not count against the control", () => {
+  const items = [["작잘때", 173, 229, 25], ["설거지할 때", 180, 264, 38]].map(([v, x, y, w]) => ({ v, x, y, w, h: 14 })), act = (x, y) => ({ action: "click", label: "잠잘 때", x, y, effect: "none", items, frame: "f", windows: [web], feedbackInfo: { visible: "none" } });
+  const dead = (sent, x, y) => wider.dead({ sent, context: { goal: "a" }, frame: "f", windows: [web], items }, { a: "click", summary: { action: "click", label: "잠잘 때", x, y, effect: "none" } });
+  assert.equal(dead([act(195, 230), act(200, 236)], 178, 230), false); assert.equal(dead([act(178, 230), act(170, 229)], 175, 230), true); assert.equal(dead([act(195, 230), act(200, 236)], 197, 232), true);
+});
+test("the same name in the menu and in the list are two controls, each with a chance of its own", () => {
+  const items = [["맞춤 케이크", 212, 31], ["昌卜죽 케이크", 180, 265], ["담아 두기", 156, 31]].map(([v, x, y]) => ({ v, x, y, w: 41, h: 14 })), act = (x, y) => ({ action: "click", label: "맞춤 케이크", x, y, effect: "none", items, frame: "f", windows: [web], feedbackInfo: { visible: "none" } });
+  const dead = (sent, x, y) => wider.dead({ sent, context: { goal: "a" }, frame: "f", windows: [web], items }, { a: "click", summary: { action: "click", label: "맞춤 케이크", x, y, effect: "none" } });
+  const list = [act(200, 230), act(200, 240)]; assert.equal(dead(list, 196, 262), true); assert.equal(dead(list, 215, 31), false); assert.equal(dead(list, 600, 600), true);
+  assert.equal(dead([...list, act(212, 31)], 214, 31), true); assert.equal(wider.deadNames({ sent: list, frame: "f", context: { goal: "a" }, windows: [web], items }).length, 0); assert.equal(wider.deadNames({ sent: [...list, act(212, 31)], frame: "f", context: { goal: "a" }, windows: [web], items }).length, 1);
 });
 test("the same words pressed at a third place are refused, another control is not", async () => {
   const r = await play({ goal: "자동 저장 켜 줘", most: 8, whole: () => other, say: (c, n) => (c.refused || n > 6 ? { action: "result", text: "자동 저장을 켰습니다." } : { ...spot(n * 2), label: "시간표" }), words: () => "시간표" });

@@ -13,9 +13,17 @@ $references=@('System.Runtime.WindowsRuntime','System.Runtime','System.Runtime.I
 $made=[ordered]@{}
 foreach($name in 'ReadWords','ReadPixels','ReadControls'){
     $out=Join-Path $core "$name.exe"
-    & $compiler /nologo /optimize+ /platform:x64 /target:exe "/out:$out" @references (Join-Path $core "$name.cs")
+    & $compiler /nologo /optimize+ /unsafe /platform:x64 /target:exe "/out:$out" @references (Join-Path $core "$name.cs")
     if($LASTEXITCODE -ne 0){ throw "$name could not be built." }
     $made["$name.exe"]=(Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
 }
+# The helper that reads the buttons of the window in front. This version changed its source, so the one of the official release does not fit.
+$controls=Join-Path $PSScriptRoot 'keyboard0914\vendor\controls\win-x64'
+[void][System.IO.Directory]::CreateDirectory($controls)
+$wpf=Join-Path $framework 'WPF'
+$parts=@('WindowsBase','UIAutomationClient','UIAutomationTypes'|ForEach-Object{"/r:$(Join-Path $wpf "$_.dll")"})+"/r:$(Join-Path $framework 'System.Web.Extensions.dll')"
+& $compiler /nologo /optimize+ /platform:x64 /target:exe "/out:$(Join-Path $controls 'opensky-controls.exe')" @parts (Join-Path $PSScriptRoot 'keyboard0914\app\controls\windows-helper.cs')
+if($LASTEXITCODE -ne 0){ throw 'opensky-controls could not be built.' }
 [System.IO.File]::WriteAllText((Join-Path $core 'readers.json'),(($made | ConvertTo-Json)+"`n"),[System.Text.UTF8Encoding]::new($false))
 $made.Keys | ForEach-Object {"built $_"}
+'built opensky-controls.exe. Now run: node lab/rehash.cjs'

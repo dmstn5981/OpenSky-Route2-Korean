@@ -4,14 +4,14 @@ const { test } = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { engine } = require("../core/adapter.cjs"), { MODEL } = require("../core/decision.cjs");
 const { mind, prompts } = require("../core/mind.cjs"), { carriesOn, teaches, wholeWork } = require("../core/goon.cjs");
-const { checks, same } = require("./same.cjs"), { tool } = require("../upstream-0.9.11/app/commands");
+const { checks, same } = require("./same.cjs"), { tool } = require("../upstream-0.9.14/app/commands");
 const reply = (o) => ({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(o) } }] });
 const picture = (n) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + Buffer.from("v" + n).toString("base64") } });
 const ask = (goal) => ({ model: MODEL, tools: [{ type: "function", function: tool }], messages: [{ role: "system", content: "policy" }, { role: "user", content: [{ type: "text", text: goal }, picture(0)] }] });
 const next = (b, m, n) => { b.messages.at(-1).content.splice(1); b.messages.push(m, { role: "tool", tool_call_id: m.tool_calls[0].id, content: "The screen changed. Check the result in the new image before continuing." }, { role: "user", content: [{ type: "text", text: "Updated screen after your actions." }, picture(n)] }); };
 const file = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "goon-")), "mind.json");
 const kindOf = (req) => Object.keys(prompts).find((k) => req.messages[0].content === prompts[k]);
-const texts = (req) => req.messages[1].content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+const texts = (req) => req.messages.slice(1).flatMap((m) => m.content).filter((c) => c.type === "text").map((c) => c.text).join("\n");
 // The memory waits long enough here never to think by itself.
 function start(where, say, thoughts = {}) {
   const seen = [], thought = [];

@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Opensky Canvas</title>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <style>
+      html, body { margin: 0; overflow: hidden; background: transparent; }
+      svg { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+      .drawn { animation: draw 420ms ease-out both; }
+      .shown { animation: show 320ms ease-out both; }
+      @keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+      @keyframes show { from { opacity: 0; } to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .drawn, .shown { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <svg xmlns="http://www.w3.org/2000/svg"></svg>
+    <script src="canvas-view.js"></script>
+  </body>
+</html>

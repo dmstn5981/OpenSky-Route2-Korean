@@ -3,6 +3,7 @@
 // what, and where the last request ended. The app lists the windows with each
 // picture. Titles stay in memory here and are written nowhere. Without that
 // list (older app, other system) everything here keeps quiet.
+const addresses = require("../keyboard0914/app/places.js");
 const MARK = "OPENSKY_WINDOWS ";
 const RECENT = 1800000;
 const PLACES = 40;
@@ -33,6 +34,7 @@ function parse(content) {
       ...(w.min === true ? { min: true } : {}),
       ...(w.onTop === true ? { onTop: true } : {}),
       ...(w.console === true ? { console: true } : {}),
+      ...(w.typing === true || (typeof w.typing === "string" && w.typing) ? { typing: w.typing === true ? true : text(w.typing, 40) || true } : {}),
     }));
 }
 const open = (list) => (list || []).filter((w) => w.box && !w.min);
@@ -139,23 +141,55 @@ function wayOut(p, tried) {
 }
 // The window of a program that is open already, for a model that wants to open it
 // once more. Only when exactly one window goes by that name.
+// The names Windows shows for the person's own folders, whatever they are called on the disk.
+const shownAs = { downloads: "다운로드", documents: "문서", desktop: "바탕화면", pictures: "사진", videos: "동영상", music: "음악" };
+// The address that was opened last stands in the window in front.
+function shows(p, text) {
+  const f = front(p.windows),
+    to = f && addresses.parse(text);
+  if (!to) return false;
+  if (to.kind === "console") return !!f.console;
+  if (to.kind === "page") return /^ms-settings:/iu.test(to.to) ? /settings|applicationframe/iu.test(f.app) || /^(?:설정|settings)/iu.test(f.title) : /^explorer/iu.test(f.app);
+  const name = fold(addresses.said(text)),
+    title = fold(f.title);
+  return name.length > 0 && (title.includes(name) || (!!shownAs[name] && title.includes(shownAs[name])));
+}
 function opened(p, name) {
-  const want = fold(name);
+  const want = fold(addresses.is(name) ? addresses.said(name) : name);
   if (want.length < 2) return "";
   const hits = (p.windows || []).filter((w) => !w.console && (fold(w.title).includes(want) || (w.app.length > 2 && want.includes(fold(w.app)))));
   return hits.length === 1 && hits[0] !== front(p.windows)
     ? `It is open already: window ${named(hits[0])}. Send ${step(hits[0].id, "front")}`
     : "";
 }
+// Back to the window that was left with the very last step, while nothing was
+// done in the one that came forward. Said once: who still wants to go, goes.
+function justLeft(p, id) {
+  const last = p.sent.at(-1);
+  return (
+    last?.action === "window" && last.do === "front" && !last.asked && last.top?.id === id &&
+    front(p.windows)?.id === last.id && !p.asked?.some((a) => a.code === "just_left")
+  );
+}
+// What stood in the window that was just left and can't be read here now.
+function readThere(p) {
+  const here = new Set((p.whole || p.words || "").split("\n").map(fold)),
+    last = p.sent.at(-1);
+  return (last?.whole || last?.words || "").split("\n").filter((l) => fold(l).length > 1 && !here.has(fold(l))).join("\n").slice(0, 700);
+}
 // "" when a window step can be sent.
 function refuse(p, s) {
+  if (s.id === 0) return p.windows?.length ? "" : "no_window";
   const w = by(p.windows, s.id);
   if (!w) return "no_window";
-  if (s.do === "front") {
-    if (w.console) return "console";
+  if (s.do === "close" && !/닫|종료|꺼|끄|끈|나가|\bclose\b|\bquit\b|\bexit\b/iu.test(p.context?.goal || "")) return "not_asked_close";
+  if (!w.min && !w.console && ["full", "left", "right", "top", "bottom", "close"].includes(s.do)) return p.sent.filter((x) => x.action === "window" && x.id === s.id && x.do === s.do).length >= 2 ? "in_front" : "";
+  if (w.console && s.do !== "away") return "console";
+  if (s.do !== "away") {
     if (!w.min && w === open(p.windows)[0]) return "in_front";
     if (!w.min && w === front(p.windows) && !over(p.windows, w).length) return "in_front";
   } else if (w.min) return "in_front";
+  if (s.do === "front" && justLeft(p, s.id)) return "just_left";
   const same = p.sent.filter((x) => x.action === "window" && x.id === s.id && x.do === s.do);
   return same.length >= 4 ? "in_front" : "";
 }
@@ -187,7 +221,8 @@ function places(now = Date.now) {
         };
       else if (latest?.chain === p.chain) latest.at = now();
       // "Go on with it" has its own record of where that was.
-      if (!p.from || p.readOnly || resumed) return;
+      // Said before the first step. Afterwards the place is where the steps went.
+      if (!p.from || p.readOnly || resumed || p.sent.some((s) => !s.asked)) return;
       const { goal, there, id } = p.from;
       const top_ = front(p.windows);
       p.context.goesOnFrom = {
@@ -244,4 +279,5 @@ function wholeWeb(p, s) {
     isAddressBar(p, s)
   );
 }
-module.exports = { MARK, isList, parse, front, at, by, over, note, opened, atPoint, wayOut, refuse, places, namesPlace, isAddressBar, wholeWeb, step };
+module.exports = {
+  shows, MARK, isList, parse, front, at, by, over, note, opened, atPoint, wayOut, refuse, readThere, places, namesPlace, isAddressBar, wholeWeb, step };

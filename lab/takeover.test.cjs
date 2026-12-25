@@ -2,8 +2,8 @@
 // Exercise the 0.9.9 source extracted from the installed signed package.
 // No window, access to a physical input device, or actual approved action.
 const {test}=require("node:test"),assert=require("node:assert/strict");
-const { Guard }=require("../upstream-0.9.11/app/controls/guard");
-const { cost }=require("../upstream-0.9.11/app/controls/cost");
+const { Guard }=require("../upstream-0.9.14/app/controls/guard");
+const { cost }=require("../upstream-0.9.14/app/controls/cost");
 async function setUp(onDelay){
  const state={clicks:0,keys:0,front:"lab",match:true,reads:0,wait:[],frames:["highlight","original"],delivered:0};
  const guard=new Guard({

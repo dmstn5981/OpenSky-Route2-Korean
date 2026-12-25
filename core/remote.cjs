@@ -539,7 +539,7 @@ function verify() {
   need(fs.existsSync(files.key), "no_key");
   return true;
 }
-async function launch(_spawn, _env, port = DOOR, to = chosen(), ask = client({ to })) {
+async function launch(_spawn, _env, _note, port = DOOR, to = chosen(), ask = client({ to })) {
   const { rest } = ask;
   const entrance = door(ask, to.model);
   await new Promise((ok, no) => {

@@ -2,8 +2,8 @@
 // Small letters near a click, on made-up pictures. No window or input.
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
-const { smallChange } = require("../keyboard0911/app/controls/small");
-const { Guard } = require("../keyboard0911/app/controls/guard");
+const { smallChange } = require("../keyboard0914/app/controls/small");
+const { Guard } = require("../keyboard0914/app/controls/guard");
 const W = 240,
   H = 108;
 const picture = (...boxes) => {
@@ -94,4 +94,25 @@ test("only a pointer that the person moved is left out of the comparison", async
   // A pointer that can't be read must never stop a click.
   const text = (await press(["old", "new"], () => true, () => { throw Error("no pointer"); })).text;
   assert.match(text, /screen changed/i);
+});
+// The same key again and again through the real guard, with the same picture each time or always another one.
+async function keysOn(text, times, moves) {
+  let n = 0;
+  const guard = new Guard({
+    access: { close() {}, async run() { return null; }, async focus() { return null; } },
+    bounds: () => ({ x: 0, y: 0, width: 1000, height: 1000 }), read: async () => (moves ? "p" + n : "p0"), patchMatches: () => true, reviewMode: () => "matters", delay: async () => {},
+  });
+  const step = { action: "press", text, effect: "none" }, said = [];
+  await guard.observe("p0");
+  for (let i = 0; i < times; i++) {
+    try { await guard.before(step, () => {}); } catch (e) { said.push("held: " + e.message); break; }
+    n++; said.push(await guard.after(step, undefined, { settle: true, hand: { ...guard.hands(), own: {} } }));
+    await guard.observe(moves ? "p" + n : "p0");
+  }
+  return said;
+}
+test("the app lets a mark that is out of view go on twice, and never ends a series that moves", async () => {
+  const dead = await keysOn("tab", 6, false); assert.equal(dead.length, 4); assert.match(dead[0], /may have moved/); assert.match(dead[1], /may have moved/); assert.match(dead[2], /No visible change/); assert.match(dead[3], /held: .*no visible effect/);
+  const good = await keysOn("tab", 9, true); assert.equal(good.length, 9); assert(good.every((x) => /screen changed/i.test(x)), good.join("|"));
+  const other = await keysOn("pagedown", 4, false); assert.match(other[0], /No visible change/); assert.match(other[1], /held: /);
 });

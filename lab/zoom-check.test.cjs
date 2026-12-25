@@ -2,7 +2,7 @@
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
 const { parse, requestFor, deliver } = require("../core/decision.cjs");
-const { View, validRegion } = require("../upstream-0.9.11/app/zoom");
+const { View, validRegion } = require("../upstream-0.9.14/app/zoom");
 const crop = (x, y, add = {}) =>
   JSON.stringify({ action: "zoom", x, y, effect: "none", ...add });
 test("point based inspection fits every corner and never becomes input", () => {

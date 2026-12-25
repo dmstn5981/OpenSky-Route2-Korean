@@ -2,6 +2,7 @@
 // Checks the parts, starts the connector and the model, and opens the changed app
 // (--ime-fix). Without it the official program in the folder app is opened.
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
@@ -133,7 +134,11 @@ async function run(prefs, ops, route = defaultRoute, engine = "bxd") {
       exclusiveModel: true,
       allowModelStart: true,
       notify: (stage, values) =>
-        stage === "telemetry" ? ops.telemetry?.(values) : ops.record?.(stage),
+        stage === "telemetry"
+          ? ops.telemetry?.(values)
+          : stage === "fault"
+            ? ops.fault?.(values)
+            : ops.record?.(stage),
       shutdown: ops.lost,
     });
   let service;
@@ -175,7 +180,7 @@ async function main() {
   const keyboardFix = args[0] === "--ime-fix";
   if (keyboardFix) args.shift();
   const engine =
-    (keyboardFix && { "--basalt": "basalt", "--remote": "remote" }[args[0]]) || "bxd";
+    (keyboardFix && { "--basalt": "basalt", "--remote": "remote", "--nearby": "nearby" }[args[0]]) || "bxd";
   if (engine !== "bxd") args.shift();
   const variant = keyboardFix ? require("./keyboard-launch.cjs") : null;
   need(
@@ -206,10 +211,26 @@ async function main() {
       fs.writeFileSync(file, JSON.stringify(status, null, 2) + "\n");
     } catch {}
   }
+  // A session that was ended from outside leaves its last stage behind. That is
+  // noted before it is written over, or nobody could tell what happened.
+  function lastEnd() {
+    try {
+      const old = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (["closed", "unavailable", "can-start"].includes(old.stage)) return;
+      const { at, updated, stage, engine, speech, minFreeMiB, minRamMiB, maxTempC, faults } = old;
+      fs.appendFileSync(
+        path.join(home, "results", "ended.jsonl"),
+        JSON.stringify({ found: new Date().toISOString(), at, updated, stage, engine, speech, minFreeMiB, minRamMiB, maxTempC, faults }) + "\n",
+      );
+    } catch {}
+  }
   let session,
     failed,
     lastReport = 0;
   function telemetry({ free, temp, speech }) {
+    const ram = Math.round(os.freemem() / 1048576);
+    status.ramMiB = ram;
+    status.minRamMiB = Math.min(status.minRamMiB ?? Infinity, ram);
     if (speech) status.speech = speech;
     status.freeMiB = free;
     status.tempC = temp;
@@ -219,6 +240,15 @@ async function main() {
       lastReport = Date.now();
       record(status.stage);
     }
+  }
+  // Why the engine did not answer, counted by kind. Never what was asked.
+  function fault({ why, ram }) {
+    const all = (status.faults ??= {}),
+      one = (all[why] ??= { times: 0, first: new Date().toISOString() });
+    one.times++;
+    one.last = new Date().toISOString();
+    one.leastRamMiB = Math.min(one.leastRamMiB ?? Infinity, ram);
+    if (one.times < 4 || one.times % 20 === 0) record(status.stage);
   }
   function launch(p) {
     if (variant) p = variant.plan(p);
@@ -255,6 +285,9 @@ async function main() {
     }
   }
   try {
+    if (!check && !test) lastEnd();
+    // Said first, because this is what a new person forgets most easily.
+    if (engine === "nearby") require("./core/nearby.cjs").verify();
     // The changed app does not need the official program.
     if (variant) variant.verify();
     else identity();
@@ -294,6 +327,7 @@ async function main() {
           gpu: rt.gpu,
           record,
           telemetry,
+          fault,
           meter: counters.write,
           lost,
           launch,
@@ -335,6 +369,7 @@ async function main() {
         model_exit: 14,
         whisper_exit: 14,
         no_key: 17,
+        no_server: 18,
       }[reason] || 15;
   }
 }

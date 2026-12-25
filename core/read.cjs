@@ -129,7 +129,7 @@ function placements(raw, bounds = false) {
 }
 function reader(env, layout = false, scale = 150) {
   const binary = layout ? path.join(__dirname, "ReadControls.exe") : exe;
-  const hash = require("./local.cjs").built(path.basename(binary));
+  const hash = require("./own.cjs").built(path.basename(binary));
   if (
     !Number.isInteger(scale) ||
     scale < 100 ||

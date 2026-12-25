@@ -1,5 +1,5 @@
 "use strict";
-// OpenSky 0.9.11 with our changes (keyboard0911) on a plain Electron (runtime099).
+// OpenSky 0.9.14 with our changes (keyboard0914) on a plain Electron (runtime099).
 // Both folders are checked before each start. After changing one of them, or with
 // another Electron, run: node lab/rehash.cjs
 const fs = require("node:fs");
@@ -7,9 +7,9 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const {need} = require("./core/decision.cjs");
 const {location} = require("./core/profile.cjs");
-const version = "0.9.11";
+const version = "0.9.14";
 const parts = {
-  app: ["keyboard0911", "ab52bbd2101c1351a901ab7558d76124e8cb63b0f180919583e4eddc5524104e"],
+  app: ["keyboard0914", "ab52bbd2101c1351a901ab7558d76124e8cb63b0f180919583e4eddc5524104e"],
   electron: ["runtime099", "9423924e00914693a74b62e5f4847b7dcec52f09d80f184fbfc48a3b1137dc4d"],
 };
 function tree(base) {

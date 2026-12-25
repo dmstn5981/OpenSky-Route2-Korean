@@ -3,9 +3,9 @@
 // screen: replies, pictures, sound blocks and the driver are made here.
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
-const { CustomGateway } = require("../keyboard0911/app/vercel.js");
-const { scrollCheck } = require("../keyboard0911/app/controls/outcome.js");
-const { Guard } = require("../keyboard0911/app/controls/guard.js");
+const { CustomGateway } = require("../keyboard0914/app/vercel.js");
+const { scrollCheck } = require("../keyboard0914/app/controls/outcome.js");
+const { Guard } = require("../keyboard0914/app/controls/guard.js");
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 function app({ replies, act, heard = () => "", think = 0 }) {
   const log = { acts: [], answers: [], failures: [], cancels: 0, tools: [], partial: [] };
@@ -108,7 +108,7 @@ test("words that were only understood at the second try still take over", async 
   g.close(); assert(log.cancels >= 1); assert.deepEqual(log.failures, []); assert.equal(log.answers.length, 1);
 });
 test("the app asks whether a sound was speech before every step", () => {
-  const main = require("node:fs").readFileSync(require("node:path").join(__dirname, "../keyboard0911/app/main.js"), "utf8");
+  const main = require("node:fs").readFileSync(require("node:path").join(__dirname, "../keyboard0914/app/main.js"), "utf8");
   assert.match(main, /for \(const \[index, step\] of steps\.entries\(\)\) \{\s+Object\.assign\(progress, \{ index, result \}\);\s+await soundsClear\(signal\);/);
   assert.match(main, /while \(live\?\.speech\?\.unclear\)/); assert.match(main, /working: \(\) => busy,/);
 });

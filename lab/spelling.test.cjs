@@ -1,8 +1,10 @@
 "use strict";
+// These replies are counted. The short look before the check has its own test.
+process.env.LAB_LONG_CHECK = "1";
 // Doubtful spelling is settled inside the final check, without one more picture. And the rules in front of a picture that is
 // read ahead have to be the ones of the real question, or the engine reads the whole picture twice.
 const { test } = require("node:test"), assert = require("node:assert/strict");
-const { engine } = require("../core/adapter.cjs"), { MODEL } = require("../core/decision.cjs"), { conflicts } = require("../core/observations.cjs"), { tool } = require("../keyboard0911/app/commands");
+const { engine } = require("../core/adapter.cjs"), { MODEL } = require("../core/decision.cjs"), { conflicts } = require("../core/observations.cjs"), { tool } = require("../keyboard0914/app/commands");
 const reply = (o) => ({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(o) } }] });
 const context = (q) => JSON.parse(q.messages[1].content.filter((c) => c.type === "text").at(-1).text.split("\n")[0]);
 const pic = (n) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + Buffer.from("v" + n).toString("base64") } });

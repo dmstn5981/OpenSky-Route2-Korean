@@ -17,7 +17,7 @@ const getOps=(override={},speechMode="turbo-gpu")=>{
  launch:async p=>{assert.equal(p.env.OPENSKY_WHISPER_PORT,"18087");return 0},...override};
  return {ops,events};
 };
-test("the supervisor has its own startup budget and rejects a non-owned server",async()=>{
+test("route 1 supervisor has its own startup budget and rejects a non-owned server",async()=>{
  const {ops,events}=getOps();await run(build(true),ops,liveRoute);
  assert.equal(events[0].data.minimumMiB,13400);assert(events.some(x=>x.stage==="connected"));
  assert.equal(events.at(-1).stage,"cleanup");

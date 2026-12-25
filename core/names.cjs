@@ -31,6 +31,21 @@ const oneInFour = (a, b) => {
     x.filter((s, i) => s !== y[i]).length <= Math.floor(x.length / 4)
   );
 };
+// A syllable that shares no sound at all with the other one was not misheard for
+// it: 산 is no 짐, but 중 can be 층.
+const akin = (a, b) => {
+  const x = [...a],
+    y = [...b];
+  return x.length !== y.length || x.every((s, i) => s === y[i] || share(s, y[i]));
+};
+const share = (a, b) => {
+  const x = a.normalize("NFD"),
+    y = b.normalize("NFD");
+  return [...x].some((s, i) => s === y[i]) || soft(x[0]) === soft(y[0]);
+};
+// The plain, the tense and the breathy consonant of one kind: ㄱ, ㄲ and ㅋ.
+const KINDS = ["ᄀᄁᄏ", "ᄃᄄᄐ", "ᄇᄈᄑ", "ᄉᄊ", "ᄌᄍᄎ"];
+const soft = (c) => KINDS.find((k) => k.includes(c)) || c;
 const SHORT = 4,
   LONG = 14,
   ENOUGH = 0.68;
@@ -77,6 +92,7 @@ function misheard(goal, names = [], lines = []) {
       // differ. Otherwise two names that begin alike would count as one.
       if (sure && !oneInFour(q.k, c.k)) continue;
       if (Math.abs(count(q.k) - count(c.k)) > (c.sure ? 1 : 0)) continue;
+      if (!c.sure && !akin(q.k, c.k)) continue;
       const near = closeness(q.k, c.k);
       if (near < ENOUGH || near === 1) continue;
       // 회의록을 and 회의록은 differ in the ending only.

@@ -2,8 +2,8 @@
 const {test}=require("node:test"),assert=require("node:assert/strict");
 const {build,location}=require("../core/profile.cjs");
 const {plan,liveRoute}=require("../portable.cjs");
-const {endpoint}=require("../upstream-0.9.11/app/local-services.js");
-const {listensOnOpen,reviewLevel}=require("../upstream-0.9.11/app/providers.js");
+const {endpoint}=require("../upstream-0.9.14/app/local-services.js");
+const {listensOnOpen,reviewLevel}=require("../upstream-0.9.14/app/providers.js");
 test("explicit local Korean voice standby also works with a separately launched Whisper service",()=>{
  const p=build(true),launch=plan(p);
  assert.equal(p.language,"ko");assert.equal(p.provider,"custom");

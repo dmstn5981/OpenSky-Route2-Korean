@@ -18,7 +18,7 @@ const { resumePrefix } = require("./observations.cjs");
 
 const LOG = 40;
 // The model's window has room for 8192 tokens and a long task fills 4500.
-const SHARE = 2600;
+const SHARE = 1900;
 // After the last word or step. The thoughts that follow come one after another.
 const IDLE = 3000;
 const NEXT = 250;
@@ -454,6 +454,7 @@ function mind({
         [s.action, s.row === s.label ? "" : s.row, s.label, s.text]
           .filter(Boolean)
           .join(" ")
+          .replace(/\s+/gu, " ")
           .slice(0, 90),
       );
     const found = p.sent.map((s) => s.note).filter(Boolean);

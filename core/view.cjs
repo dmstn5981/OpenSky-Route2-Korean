@@ -9,14 +9,14 @@ const path = require("node:path"),
 const { placements } = require("./read.cjs");
 // Built from ReadWords.cs by Build-Readers.ps1. Like ReadView, and it also says where each word is.
 const exe = path.join(__dirname, "ReadWords.exe");
-const HASH = require("./local.cjs").built("ReadWords.exe");
+const HASH = require("./own.cjs").built("ReadWords.exe");
 const HANG = 6000;
 const QUEUE = 3;
 const nothing = () => ({
   grid: Promise.resolve(null),
   text: Promise.resolve(""),
 });
-function viewReader(env, { scale = 150, bands = 4, file = exe } = {}) {
+function viewReader(env, { scale = 175, bands = 6, file = exe } = {}) {
   if (
     ![scale, bands].every(Number.isInteger) ||
     scale < 100 ||

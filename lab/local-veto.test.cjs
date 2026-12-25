@@ -114,7 +114,7 @@ test("visible text is never used to invent a command, downgrade review or change
 test("a conflicting hit or a second-generation effect never dispatches any tool", async () => {
   const { MODEL } = require("../core/decision.cjs");
   const { engine } = require("../core/adapter.cjs");
-  const { tool } = require("../upstream-0.9.11/app/commands");
+  const { tool } = require("../upstream-0.9.14/app/commands");
   const button = {
     action: "click",
     x: 310,

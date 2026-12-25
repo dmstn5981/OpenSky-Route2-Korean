@@ -131,3 +131,36 @@ test("a right point stays where it is, whatever else holds the same or similar w
   // A real slip into the row below still goes back to the words.
   assert.deepEqual(go([line("월요일 모임", 192, 199), line("수요일 모임", 192, 235)], { label: "수요일 모임", x: 192, y: 205 }), { x: 192, y: 235 });
 });
+test("a name of one letter that was not read is found by where its column starts", () => {
+  const list = [line("예약하기", 175, 194, 28, 12), line("내 예약", 173, 229, 24, 12), line("자주 묻는 말", 181, 300, 41, 12), line("보험 안 되는 것", 684, 265, 48, 12), line("값", 195, 31, 7, 12)];
+  const on = (items, label, x, y) => aim({ items, sent: [], context: {} }, { label, x, y }, "click");
+  const to = on(list, "값", 175, 265);
+  assert.ok(to && to.x >= 161 && to.x <= 168 && to.y === 265, JSON.stringify(to));
+  // On it already, a longer name, words under the point, or no column: as chosen.
+  assert.equal(on(list, "값", 164, 265), null);
+  assert.equal(on(list, "요금표", 175, 265), null);
+  assert.equal(on([...list, line("값", 164, 265, 7, 12)], "값", 164, 265), null);
+  assert.equal(on(list.slice(0, 1), "값", 175, 265), null);
+  assert.equal(on(list, "+", 175, 265), null);
+  assert.equal(on(list, "값", 420, 265), null);
+});
+test("the sign that turns a calendar is looked for level with the name of the month", () => {
+  const it = (v, x, y, w = 5) => ({ v, x, y, w, h: 12 }), cols = [282, 309, 337, 364, 392, 419, 447], items = [it("날짜를 고르세요", 300, 165, 60), it("2027년 1월", 364, 209, 39), ..."일월화수목금토".split("").map((v, i) => it(v, cols[i], 241))];
+  for (let d = 1; d <= 31; d++) items.push(it(String(d), cols[(d + 4) % 7], 271 + 35 * Math.floor((d + 4) / 7)));
+  const at = (label, x, y, more = {}) => require("../core/aim.cjs").aim({ items, sent: [], marks: [], ...more }, { label, x, y }, "click");
+  assert.deepEqual(at("다음 달", 458, 190), { x: 447, y: 209 }); assert.deepEqual(at("이전 달", 270, 225), { x: 282, y: 209 }); assert.deepEqual(at("다음 달", 420, 190), { x: 420 + (Math.abs(447 - 420) <= 33 ? 27 : 0), y: 209 });
+  assert.equal(at("다음 달", 447, 208), null); assert.equal(at("다음 달", 300, 165), null); assert.equal(at("다음 달", 447, 500), null);
+  assert.equal(at("다음 달", 458, 190, { sent: [{ action: "click", label: "다음 달", x: 447, y: 209, feedbackInfo: { visible: "none" } }] }), null);
+  assert.equal(at("다음 달", 458, 190, { items: [...items, it("다음 달", 480, 212, 30)] })?.x !== 447, true);
+});
+test("a name of three syllables with one sound misread is found on its own line", () => {
+  const items = [["어느 목록에 넣을까요?", 197, 152, 74], ["운돔할 때", 176, 194, 31], ["설거지할 때", 180, 264, 38], ["작잘때", 173, 229, 25], ["월요일", 173, 300, 25]].map(([v, x, y, w]) => ({ v, x, y, w, h: 14 }));
+  const at = (label, x, y) => require("../core/aim.cjs").aim({ items, sent: [], marks: [] }, { label, x, y }, "click");
+  assert.deepEqual(at("잠잘 때", 195, 230), { x: 173, y: 229 }); assert.equal(at("잠잘 때", 195, 262), null); assert.equal(at("수요일", 195, 300), null); assert.equal(at("잠잘 때", 260, 230), null);
+});
+test("Chinese letters among Korean ones are a misreading, the rest of the name tells which button it is", () => {
+  const items = [["담아 두기", 156, 31, 32], ["맞충 케이크", 212, 31, 41], ["알림", 258, 31, 16], ["담아 두기", 176, 229, 30], ["昌卜죽 케이크", 180, 265, 40], ["漢字 케이스", 180, 300, 40]].map(([v, x, y, w]) => ({ v, x, y, w, h: 14 }));
+  const at = (label, x, y) => require("../core/aim.cjs").aim({ items, sent: [], marks: [] }, { label, x, y }, "click");
+  assert.deepEqual(at("맞춤 케이크", 200, 230), { x: 180, y: 265 }); assert.deepEqual(at("맞춤 케이크", 200, 240), { x: 180, y: 265 }); assert.equal(at("맞춤 케이크", 212, 31), null);
+  assert.equal(at("담아 두기", 176, 229), null); assert.equal(at("맞춤 쿠키", 200, 240), null);
+});

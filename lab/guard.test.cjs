@@ -10,13 +10,13 @@ const {
   unpack,
 } = require("../core/decision.cjs");
 const { engine, infoOnly } = require("../core/adapter.cjs");
-const { validateModel, tool } = require("../upstream-0.9.11/app/commands");
-const { Guard } = require("../upstream-0.9.11/app/controls/guard");
-const { cost } = require("../upstream-0.9.11/app/controls/cost");
-const { spokenStop } = require("../upstream-0.9.11/app/languages");
-const { CustomGateway } = require("../upstream-0.9.11/app/vercel");
-const { View } = require("../upstream-0.9.11/app/zoom");
-const { wave } = require("../upstream-0.9.11/app/speech");
+const { validateModel, tool } = require("../upstream-0.9.14/app/commands");
+const { Guard } = require("../upstream-0.9.14/app/controls/guard");
+const { cost } = require("../upstream-0.9.14/app/controls/cost");
+const { spokenStop } = require("../upstream-0.9.14/app/languages");
+const { CustomGateway } = require("../upstream-0.9.14/app/vercel");
+const { View } = require("../upstream-0.9.14/app/zoom");
+const { wave } = require("../upstream-0.9.14/app/speech");
 const { wave: blocks } = require("../core/speech.cjs");
 const fresh = (data = "AQID") => ({
   role: "user",
@@ -288,8 +288,12 @@ test("official one-use observation drops late, replayed or two-click batches", a
   const first = g.bind("A", () => ++n);
   await g.observe("A");
   await assert.rejects(first(parse(click).steps));
-  const second = g.bind("A", () => ++n);
-  await assert.rejects(second([...parse(click).steps, ...parse(click).steps]));
+  // Since 0.9.13 the first click of such a plan goes out, and the AI hears that the rest did not.
+  await g.observe("A");
+  const both = g.bind("A", (steps) => ((sent = steps.length), "Executed"));
+  let sent = 0;
+  assert.match(await both([...parse(click).steps, ...parse(click).steps]), /Step 2 and later were not sent/u);
+  assert.equal(sent, 1);
   const stale = g.bind("A", () => ++n);
   g.reset();
   await assert.rejects(stale(parse(click).steps));

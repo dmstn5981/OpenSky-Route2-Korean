@@ -3,7 +3,7 @@
 // was read there. No model, screen or input.
 const { test } = require("node:test"), assert = require("node:assert/strict");
 const { engine } = require("../core/adapter.cjs"), { MODEL } = require("../core/decision.cjs"), panel = require("../core/panel.cjs"), { refuse } = require("../core/progress.cjs");
-const tool = structuredClone(require("../keyboard0911/app/commands").tool); tool.parameters.properties.steps.items.properties.action.enum.push("zoom");
+const tool = structuredClone(require("../keyboard0914/app/commands").tool); tool.parameters.properties.steps.items.properties.action.enum.push("zoom");
 const line = (v, x, y) => ({ v, x, y, w: 40, h: 13, words: [{ v, l: x - 20, w: 40 }] });
 const page = (...on) => ["거실 조명", "부엌 조명", "현관 조명"].flatMap((v, i) => [line(v, 190, 200 + 47 * i), line(on[i], 739, 200 + 47 * i)]);
 const pic = (n) => ({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + Buffer.from("w" + n).toString("base64") } });

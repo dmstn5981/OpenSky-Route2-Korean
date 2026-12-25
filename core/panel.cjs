@@ -221,6 +221,12 @@ function keepTurns(p, changes) {
   for (const c of changes) if (fold(c.item)) all.set(fold(c.item), c);
   p.turns = [...all.values()].slice(-12);
 }
+// Said at every step after such a press. Otherwise the way back to a page is
+// taken only to see once more what was read there already.
+const standing = (p) => ({
+  rows: p.turns,
+  now: "Pressed in this request, with the words read there before and after the press. They stay so while another page is open. Never go back, zoom or press only to make sure of them. If they and this image show that every part of the goal is done, answer now.",
+});
 function watch(p, targets) {
   mark(p, targets);
   if (p.detail) return watchClosely(p);
@@ -266,4 +272,78 @@ function watch(p, targets) {
     keepTurns(p, p.context.untrustedChangedControls);
   }
 }
-module.exports = { neighbour, doneLike, whole, readAt, readNow, undoes, like, mark, watch, remember, targetNear, sameSurface };
+// How a switch stands, as written beside it. Words such as "turn on" name what a
+// button does and not how it is, so they don't count.
+const ON = /^(?:[켜커겨]\s*[짐침집]|켬|사용\s*중|on)$/iu,
+  OFF = /^(?:[꺼거끼]\s*[짐침집]|끔|사용\s*안\s*함|off)$/iu;
+const stands = (v) => (ON.test(v) ? "on" : OFF.test(v) ? "off" : "");
+// Every row of the picture that shows a state, with the names on its line.
+function switches(items) {
+  const out = [];
+  for (const o of items || []) {
+    const v = String(o.v || "").trim(),
+      parts = v.split(/\s+/u);
+    let state = stands(v),
+      names = [];
+    if (!state && parts.length > 1 && (state = stands(parts.at(-1)))) names = [parts.slice(0, -1).join(" ")];
+    if (!state) continue;
+    names.push(
+      ...items
+        .filter((q) => q !== o && q.x < o.x && Math.abs(q.y - o.y) <= 0.6 * Math.max(q.h, o.h) && !stands(String(q.v).trim()))
+        .sort((a, b) => a.x - b.x)
+        .map((q) => String(q.v)),
+    );
+    names = names.map((n) => n.replace(/\s/gu, "")).filter((n) => fold(n).length >= 2);
+    if (names.length) out.push({ names, state, read: v, x: Math.round(o.x), y: Math.round(o.y), h: o.h });
+  }
+  return [...out, ...unread(items || [], out)];
+}
+// Rows between or right beside such rows whose own state could not be read. The
+// text reader misses short words now and then, and then nobody has seen it.
+function unread(items, known) {
+  const out = [];
+  for (const k of known) {
+    const column = known.filter((r) => Math.abs(r.x - k.x) <= 20).sort((a, b) => a.y - b.y);
+    if (column[0] !== k || column.length < 2) continue;
+    const step = Math.min(...column.slice(1).map((r, i) => r.y - column[i].y)),
+      names = items.filter((q) => q.x + q.w / 2 < k.x - 20 && fold(q.v).length >= 2 && column.some((r) => q.h <= 1.3 * r.h)),
+      from = column[0].y - 1.1 * step,
+      to = column.at(-1).y + 1.1 * step;
+    for (const q of names) {
+      // Something else read there is no state either: a badly read one, mostly.
+      if (q.y < from || q.y > to || column.some((r) => Math.abs(r.y - q.y) <= 0.8 * Math.max(r.h, q.h))) continue;
+      out.push({ names: [q.v.replace(/\s/gu, "")], state: "", read: "", x: k.x, y: Math.round(q.y), h: q.h });
+    }
+  }
+  return out;
+}
+// An answer says that something is on, and in that very row the picture says off.
+// Either one was misread, or a press that never happened is reported as done.
+function misstated(p, text) {
+  const rows = switches(whole(p));
+  if (!rows.length || !text) return null;
+  const flat = text.replace(/[*_`"'“”‘’\s]/gu, ""),
+    at = [];
+  // A word that stands in several rows, such as "loud", names none of them.
+  const only = (n) => rows.filter((r) => r.names.includes(n)).length === 1;
+  for (const r of rows)
+    for (const n of r.names.filter(only)) for (let i = flat.indexOf(n); i >= 0; i = flat.indexOf(n, i + 1)) at.push({ i, end: i + n.length, n, r });
+  // The longest name at a place is the one that is meant.
+  at.sort((a, b) => a.i - b.i || b.end - a.end);
+  const said = at.filter((a, k) => !at.slice(0, k).some((b) => b.end >= a.end && b.r !== a.r));
+  let next = "";
+  for (let k = said.length - 1; k >= 0; k--) {
+    const { end, r, n } = said[k],
+      part = flat.slice(end, Math.min(end + 26, said.slice(k + 1).find((b) => b.i >= end)?.i ?? Infinity)).split(/[.!?。]/u)[0],
+      // "From off to on" names the old state first.
+      m = [...part.matchAll(/(켜|켰|켬|\bon\b|꺼|껐|끄|끔|\boff\b)([짐져]?)(에서|→|였|이었|던)?/giu)].find((x) => !x[3]);
+    let claim = m ? (/켜|켰|켬|on/iu.test(m[1]) ? "on" : "off") : "";
+    if (m && /^.{0,6}(?:지않|지못|려면|려고|면)/u.test(part.slice(m.index + m[0].length))) claim = "";
+    // "The hall and the kitchen are off": one word for several names.
+    if (!m && next && /^(?:와|과|하고|이랑|랑|및|,|·|그리고)*$/u.test(part)) claim = next;
+    next = claim;
+    if (claim && claim !== r.state) return { row: n, yourAnswer: claim, readThere: r.read, x: r.x, y: r.y, ...(r.state ? {} : { unread: true }) };
+  }
+  return null;
+}
+module.exports = { misstated, neighbour, doneLike, whole, readAt, readNow, undoes, like, mark, watch, standing, remember, targetNear, sameSurface };

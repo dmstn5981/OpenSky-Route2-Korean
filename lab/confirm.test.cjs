@@ -2,8 +2,8 @@
 // Which buttons make the app of this route ask first. No window or input.
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
-const { cost, named, needsHand } = require("../keyboard0911/app/controls/cost");
-const { Guard } = require("../keyboard0911/app/controls/guard");
+const { cost, named, needsHand } = require("../keyboard0914/app/controls/cost");
+const { Guard } = require("../keyboard0914/app/controls/guard");
 const { escalate } = require("../core/observations.cjs");
 const step = { action: "click", x: 1, y: 1, effect: "none" };
 const real = {

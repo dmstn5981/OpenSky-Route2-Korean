@@ -10,11 +10,16 @@ const http = require("node:http"),
   fs = require("node:fs"),
   path = require("node:path");
 const { createHash } = require("node:crypto");
-const { need, MODEL } = require("./decision.cjs");
-const base = require("./local.cjs").folder("basalt", ["engines", "basalt"]);
-const folder = path.join(base, "basalt", "basalt-v0.11.0-windows-x64");
+const { need, MODEL, Fault } = require("./decision.cjs");
+const base = require("./own.cjs").folder("basalt", ["engines", "basalt"]);
+// This version's own copy of the engine. The released one, which the older
+// versions use, stays as it is. Only its Python is shared.
+const folder = path.join(__dirname, "..", "engine");
 const exe = path.join(folder, "bin", "basalt-lowmem.exe");
-const python = path.join(folder, ".venv", "Scripts", "python.exe");
+const python = path.join(base, "basalt", "basalt-v0.11.0-windows-x64", ".venv", "Scripts", "python.exe");
+// The draft model's matrices in 2.5 to 3.5 bits. They only guess the next words
+// and the large model checks each guess, so the answers do not depend on them.
+const draft = path.join(folder, "draft", "drafter-stq-e40.bin");
 const pack = path.join(
   base,
   "stq",
@@ -46,8 +51,23 @@ const args = [
   // The rules in front of every question are kept, not read again.
   "--prompt-cache-root",
   "256",
+  // The rules differ in one word between a quick and a longer thought. The last questions stay in ordinary memory (about 200
+  // MB each, two for every step), so that going from one strength to the other does not cost a new reading of all rules.
+  "--conversation-cache-mib",
+  "2600",
+  "--conversation-cache-slots",
+  "12",
+  "--conversation-cache-min-free-mib",
+  "4000",
   "--vram-reserve-mib",
   "256",
+  // Ordinary memory. Everything the engine needs is in place after the start,
+  // and a question takes about 0.1 GB more. Its own limit (2 GB free) made it
+  // refuse every question while another program was using the memory.
+  "--ram-reserve-mib",
+  "256",
+  // Pictures go from the server to the engine and stay there, without a file.
+  "--media-cache",
   "--host",
   "127.0.0.1",
   "--port",
@@ -57,9 +77,10 @@ const args = [
 // model's, 3 both. This is what makes room for the large speech model.
 const TABLES = "3";
 const digests = {
-  exe: "b8200be0ca26f918298d59d921a9591dcf9eded7f10f94a88dbac75127675077",
+  exe: "124891683c83f82e989c091e1b1a4d79d59250514d90f03623b735d07e4101a0",
   server: "969ea9fa6871e3a0403490f3a3ec1d686ebe46ed72dbab787af04dddfcc9f263",
   packSize: 14878690804,
+  draftSize: 774950912,
 };
 const digest = (file) =>
   createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -71,7 +92,11 @@ function verify() {
     "binary",
   );
   need(fs.existsSync(python), "binary");
-  need(fs.statSync(pack).size === digests.packSize, "weights");
+  need(
+    fs.statSync(pack).size === digests.packSize &&
+      fs.statSync(draft).size === digests.draftSize,
+    "weights",
+  );
   return true;
 }
 const plain = (s) => String(s).replaceAll("<|", "< |");
@@ -118,9 +143,14 @@ function promptOf(b) {
         : `<|start|>${m.role}<|message|>`) +
       flat(m.content) +
       "<|eot|>";
-  // Basalt opens the answer itself.
+  // Basalt opens the answer itself. Only where no private thought is wanted it is
+  // opened here, so that the first word is one of the answer.
   return {
-    text: "<|begin_of_text|>" + out + "<|start|>assistant",
+    text:
+      "<|begin_of_text|>" + out + "<|start|>assistant" +
+      (b.opensky_decision && b.chat_template_kwargs?.enable_thinking === false
+        ? " to=user<|message|>" + (typeof b.opensky_opening === "string" ? plain(b.opensky_opening) : "")
+        : ""),
     images,
     think,
   };
@@ -153,22 +183,63 @@ async function* events(body) {
       buf = buf.slice(i + 1);
       if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
       const event = JSON.parse(line.slice(6));
-      need(!event.error, "upstream");
+      if (event.error) throw new Fault(whyOf(event.error.message));
       yield event;
     }
   }
 }
-async function answer(b, res, signal, origin) {
+// The engine never shortens a question. It says how much room is left behind it, and how many tokens it has.
+const ENOUGH = 450;
+function overBy(text) {
+  const m = /prompt \((\d+) tokens\)[^]*?exceeds the context \((\d+)\)/u.exec(text || "");
+  if (!m) return null;
+  const room = Number(/at most (\d+) here/u.exec(text)?.[1] || 0);
+  return { room, over: Math.max(1, Number(m[1]) + 700 - Number(m[2])) };
+}
+// What stood in the way, without the engine's own words: "memory" when the
+// computer has too little left, "gone" when the engine is not there right now.
+const whyOf = (text) =>
+  /\bRAM (?:low|critical)|commit charge|out of (?:device )?memory|no device memory/i.test(text || "")
+    ? "memory"
+    : /died|restart|not running|stopped answering|loading/i.test(text || "")
+      ? "gone"
+      : "upstream";
+// Both pass by themselves, so the same question is asked again for a while.
+// Only as long as nothing of an answer has reached the caller.
+const AGAIN = { memory: 20000, gone: 45000 };
+async function answer(b, res, signal, origin, note = () => {}, pause = 1000) {
+  const since = Date.now(),
+    body = JSON.stringify(requestOf(b));
+  for (;;) {
+    try {
+      return await once(b, res, signal, origin, body);
+    } catch (e) {
+      if (signal.aborted) throw e;
+      const why = e instanceof Fault ? e.code : e instanceof SyntaxError ? "upstream" : "gone";
+      note(why);
+      if (res.headersSent || !(Date.now() - since < AGAIN[why])) throw e instanceof Fault ? e : new Fault(why);
+      await new Promise((ok) => setTimeout(ok, pause));
+      signal.throwIfAborted();
+    }
+  }
+}
+async function once(b, res, signal, origin, body) {
   const up = await fetch(origin + "/v1/chat/completions", {
     method: "POST",
     redirect: "error",
     signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestOf(b)),
+    body,
   });
   if (!up.ok) {
-    await up.body?.cancel();
-    return json(res, 400, { error: { message: "engine" } });
+    const text = await up.text().catch(() => ""),
+      long = overBy(text);
+    if (long) {
+      // A little less room to think and write is still enough for an answer.
+      if (long.room >= ENOUGH) return once({ ...b, max_tokens: long.room }, res, signal, origin, JSON.stringify(requestOf({ ...b, max_tokens: long.room })));
+      throw Object.assign(new Fault("long"), { over: long.over });
+    }
+    throw new Fault(up.status === 503 ? "gone" : whyOf(text.slice(0, 2000)));
   }
   const id = "chatcmpl-basalt",
     all = { content: "", reasoning_content: "" };
@@ -184,16 +255,20 @@ async function answer(b, res, signal, origin) {
       ...more,
     }) +
     "\n\n";
-  if (b.stream)
-    res
-      .writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" })
-      .write(chunk({ role: "assistant", content: "" }));
+  // Opened with the first word, so that a question can still be asked again.
+  const begin = () => {
+    if (b.stream && !res.headersSent)
+      res
+        .writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" })
+        .write(chunk({ role: "assistant", content: "" }));
+  };
   for await (const e of events(up.body)) {
     const choice = e.choices?.[0];
     for (const k of ["reasoning_content", "content"]) {
       const text = choice?.delta?.[k];
       if (!text) continue;
       all[k] += text;
+      begin();
       if (b.stream) res.write(chunk({ [k]: text }));
     }
     if (choice?.finish_reason)
@@ -206,6 +281,7 @@ async function answer(b, res, signal, origin) {
         predicted_n: e.usage.completion_tokens,
       };
   }
+  begin();
   if (b.stream)
     return res.end(chunk({}, finish, { timings }) + "data: [DONE]\n\n");
   json(res, 200, {
@@ -227,7 +303,7 @@ const json = (res, status, value) =>
     .writeHead(status, { "Content-Type": "application/json" })
     .end(JSON.stringify(value));
 // `ready` tells whether the engine behind the door has answered once.
-function door(ready, origin = "http://127.0.0.1:" + PORT) {
+function door(ready, origin = "http://127.0.0.1:" + PORT, { note, pause } = {}) {
   let busy = Promise.resolve();
   const server = http.createServer((req, res) => {
     const h = req.headers;
@@ -279,11 +355,16 @@ function door(ready, origin = "http://127.0.0.1:" + PORT) {
                 res,
                 stop.signal,
                 origin,
+                note,
+                pause,
               ),
         )
-        .catch(() => {
-          if (res.headersSent) res.destroy();
-          else json(res, 400, { error: { message: "engine" } });
+        .catch((e) => {
+          if (res.headersSent) return res.destroy();
+          const why = e instanceof Fault ? e.code : "";
+          json(res, { memory: 507, gone: 503, long: 413 }[why] || 400, {
+            error: { message: "engine", ...(why === "long" ? { over: e.over } : {}) },
+          });
         });
     });
   });
@@ -308,10 +389,10 @@ async function warm(origin = "http://127.0.0.1:" + PORT) {
   return r.ok;
 }
 // `spawnLocal` and `env` come from the runtime: no shell, a cleaned environment.
-async function launch(spawnLocal, env) {
+async function launch(spawnLocal, env, note) {
   let ready = false,
     checking = null;
-  const entrance = door(() => ready);
+  const entrance = door(() => ready, undefined, { note });
   await new Promise((ok, no) => {
     entrance.once("error", no);
     entrance.listen({ host: "127.0.0.1", port: DOOR, exclusive: true }, ok);
@@ -321,6 +402,7 @@ async function launch(spawnLocal, env) {
     PATH: path.join(folder, "bin") + ";" + env.PATH,
     PYTHONUTF8: "1",
     BASALT_GLIMMER_HOST_TABLES: TABLES,
+    BASALT_GLIMMER_DRAFT_STQ: draft,
   });
   child.once("exit", () => {
     ready = false;

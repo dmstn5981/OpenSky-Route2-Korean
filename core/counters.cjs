@@ -5,6 +5,7 @@
 const { reasons, other, malformed } = require("./asks.cjs");
 const outcomes = ["changed", "moved", "none", "unknown"];
 const ends = new Set([...Object.keys(reasons), ...Object.keys(other)]);
+const SPANS = [500, 750, 1000, 1250, 1500, 1750, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 8000, 10000, 15000];
 function sessionCounters() {
   const tally = {};
   const count = (name) => (tally[name] = (tally[name] || 0) + 1);
@@ -19,8 +20,41 @@ function sessionCounters() {
     readings = 0,
     reads = 0,
     generated = 0,
-    duration = 0;
+    duration = 0,
+    ended;
   const ms = (x) => Number.isFinite(x) && x >= 0 && x <= 180000;
+  // Where the time of a step goes, as means over the session. How many steps
+  // took how long is counted per span of time, never one by one.
+  const parts = {},
+    spans = new Array(SPANS.length + 1).fill(0);
+  const add = (name, x) => {
+    if (!ms(x)) return;
+    const one = (parts[name] ??= { n: 0, sum: 0 });
+    one.n++;
+    one.sum += x;
+  };
+  function step(r) {
+    if (r.round === 1) add("firstStep", r.ms);
+    // What passes between an answer and the next request: the input itself,
+    // the page that answers to it, and the new picture.
+    if (r.round > 1 && ms(r.at - ended) && r.at - ended < 20000) add("between", r.at - ended);
+    ended = Number.isFinite(r.at) && ms(r.ms) ? r.at + r.ms : undefined;
+    if (!ms(r.ms)) return;
+    const at = SPANS.findIndex((x) => r.ms < x);
+    spans[at < 0 ? SPANS.length : at]++;
+    add("picture", r.early?.ms);
+    add("prompt", r.prompt_ms);
+    const thought = r.firstOutput - r.firstDelta;
+    add("thinking", thought);
+    if (ms(thought)) add("writing", r.predicted_ms - thought);
+    // These don't happen in every step, so they are spread over all of them.
+    for (const [name, x] of [["asking", r.askMs], ["checking", r.briefMs], ["wholePage", r.wholeMs], ["choosing", r.boxMs]]) add(name, ms(x) ? x : 0);
+  }
+  // The upper end of the span that holds this share of the steps.
+  function within(share) {
+    let left = spans.reduce((a, b) => a + b, 0) * share;
+    for (const [i, n] of spans.entries()) if ((left -= n) <= 0) return SPANS[i] ?? 60000;
+  }
   function write(r) {
     if (r?.event === "thought")
       return count(
@@ -42,6 +76,9 @@ function sessionCounters() {
         for (let i = 0; i < r.asks; i++) count("asked_again");
       if (Object.hasOwn(reasons, r.held)) count("looked_again");
       if (r.covered === true) count("window_in_the_way");
+      if (r.scrolledBack === true) count("scrolled_back");
+      if (Number.isSafeInteger(r.looks) && r.looks > 0 && r.looks < 9)
+        for (let i = 0; i < r.looks; i++) count("asked_this_pc");
       if (r.cleared) count("way_cleared");
       if (r.wider === true) count("other_ideas");
       if (r.whole) count(r.whole === "seen" ? "looked_at_whole" : "whole_unclear");
@@ -72,6 +109,7 @@ function sessionCounters() {
       calls++;
       wall += r.ms;
     }
+    step(r);
     if (ms(r.readMs)) {
       readings++;
       reads += r.readMs;
@@ -101,6 +139,11 @@ function sessionCounters() {
     if (speechCount) stats.speechMeanMs = Math.round(speechTime / speechCount);
     if (calls) stats.inferenceMeanMs = Math.round(wall / calls);
     if (readings) stats.readMeanMs = Math.round(reads / readings);
+    for (const [name, { n, sum }] of Object.entries(parts)) stats[name + "MeanMs"] = Math.round(sum / n);
+    if (spans.some(Boolean)) {
+      stats.halfOfStepsWithinMs = within(0.5);
+      stats.nineOfTenStepsWithinMs = within(0.9);
+    }
     return stats;
   }
   return { write, snapshot };

@@ -25,6 +25,31 @@ function graphics(run = execFileSync) {
     return "";
   }
 }
+// Where the person's things lie, so that no path has to be guessed: their own folders, and the first level of every other drive.
+function folders(disks) {
+  const home = os.homedir(),
+    out = [];
+  const there = (p) => {
+    try {
+      return fs.statSync(p).isDirectory();
+    } catch {
+      return false;
+    }
+  };
+  const synced = process.env.OneDrive;
+  const own = [["Desktop", "바탕 화면"], ["Documents", "문서"], ["Downloads"], ["Pictures", "사진"], ["Videos"]].flatMap((names) => {
+    const found = names.flatMap((n) => [synced && path.join(synced, n), path.join(home, n)]).find((p) => p && there(p));
+    return found ? [found.replaceAll("\\", "/")] : [];
+  });
+  if (own.length) out.push("Own folders " + own.join(", "));
+  for (const d of disks)
+    if (d[0].toUpperCase() !== (process.env.SystemDrive || "C:")[0].toUpperCase())
+      try {
+        const names = fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !/^(?:\$|System Volume|found\.)/iu.test(e.name)).map((e) => e.name);
+        if (names.length) out.push(`Folders on ${d[0]}: ${names.slice(0, 24).join(", ")}${names.length > 24 ? " …" : ""}`);
+      } catch {}
+  return out;
+}
 function computer({ run, disks = ["C:\\", "D:\\"] } = {}) {
   const free = disks.flatMap((d) => {
     try {
@@ -41,6 +66,7 @@ function computer({ run, disks = ["C:\\", "D:\\"] } = {}) {
     `RAM ${Math.ceil(os.totalmem() / GB)} GB`,
     ...(card ? ["GPU " + card] : []),
     ...(free.length ? ["Disk " + free.join(", ")] : []),
+    ...folders(disks),
   ].join("; ");
 }
 module.exports = { computer };

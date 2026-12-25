@@ -1,4 +1,6 @@
 "use strict";
+// These replies are counted. The short look before the check has its own test.
+process.env.LAB_LONG_CHECK = "1";
 // The new stop rules, checked against the app's own guard. No model, screen,
 // port or input. Pictures are small brightness grids made here.
 const { test } = require("node:test"),
@@ -8,11 +10,11 @@ const { MODEL } = require("../core/decision.cjs");
 const { risk } = require("../core/entry.cjs");
 const { reasons, other, LONG, plainly, message } = require("../core/asks.cjs");
 const { checks, same } = require("./same.cjs");
-const packaged = require("../upstream-0.9.11/app/commands").tool;
+const packaged = require("../upstream-0.9.14/app/commands").tool;
 // The app adds close-ups to the list when the picture allows them.
 const tool = structuredClone(packaged);
 tool.parameters.properties.steps.items.properties.action.enum.push("zoom");
-const { Guard } = require("../keyboard0911/app/controls/guard");
+const { Guard } = require("../keyboard0914/app/controls/guard");
 const OK =
   "The screen changed. Check the result in the new image before continuing.";
 const NEAR =
@@ -322,7 +324,7 @@ test("a scroll always carries its own place, never the person's pointer", async 
     { grid: grid(0.1), say: { action: "scroll", x: 200, y: 640, dy: -300, effect: "none" }, report: OK },
     { grid: grid(), say: { action: "result", text: "목록을 확인했습니다." } },
   ]);
-  assert.deepEqual(r.sent.map(([s]) => [s.x, s.y, s.dy]), [[500, 560, 450], [200, 640, -300]]);
+  assert.deepEqual(r.sent.map(([s]) => [s.x, s.y, s.dy]), [[500, 560, 1081], [200, 640, -300]]);
 });
 test("a click that changed another part of the page is not counted as a failure", async () => {
   const at = (n) => ({

@@ -1,5 +1,7 @@
 {
   "node": "C:\\path\\to\\node.exe",
   "bxd": "C:\\path\\to\\bxd-folder",
-  "basalt": "C:\\path\\to\\basalt-folder"
+  "basalt": "C:\\path\\to\\basalt-folder",
+  "server": "http://127.0.0.1:11434/v1",
+  "serverModel": "name-of-a-vision-model"
 }

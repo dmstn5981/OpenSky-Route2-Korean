@@ -213,7 +213,7 @@ test("the graphics card's room does not matter, the main memory does", () => {
   assert.ok(admit(free, { free: 100, temp: 80 }, "small", "remote"));
   assert.throws(() => admit({ ...free, ram: 3000 }, { free: 9000, temp: 40 }, "small", "remote"));
   assert.throws(() => admit({ ...free, count: 1 }, { free: 9000, temp: 40 }, "small", "remote"));
-  assert.throws(() => admit(free, { free: 14000, temp: 40 }, "small", "basalt"));
+  assert.throws(() => admit({ ...free, ram: 6000 }, { free: 14000, temp: 40 }, "small", "basalt"));
 });
 test("the check from the key window tells what answered", async () => {
   const { ask, got } = await setup([said("Red.")]);
@@ -264,4 +264,20 @@ test("idle thoughts are short, paced, and leave most of the day's money for task
   await generate(question(), sig());
   assert.equal(got.length, 2);
   assert.ok(file);
+});
+test("the local model is the default, and no other model takes its place when the chosen service cannot start", async () => {
+  const { run, liveRoute } = require("../portable.cjs"),
+    { build } = require("../core/profile.cjs");
+  const tried = [],
+    ops = {
+      state: () => ({ asr: 0, adapter: 0, bxdCount: 0, count: 0, ram: 17000 }),
+      gpu: () => ({ free: 14500, temp: 35 }),
+      start: async (o) => {
+        tried.push(o.engine);
+        throw Object.assign(Error("startup"), { code: "startup" });
+      },
+    };
+  await assert.rejects(run(build(true), ops, liveRoute, "remote"));
+  await assert.rejects(run(build(true), ops, liveRoute));
+  assert.deepEqual(tried, ["remote", "bxd"]);
 });

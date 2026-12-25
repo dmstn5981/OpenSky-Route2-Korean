@@ -2,7 +2,7 @@
 const { test } = require("node:test"),
   assert = require("node:assert/strict");
 const { safeTranscript, options } = require("../core/speech.cjs");
-const { spokenStop } = require("../upstream-0.9.11/app/languages.js");
+const { spokenStop } = require("../upstream-0.9.14/app/languages.js");
 test("context words are not replacements", () => {
   const request = options("small-gpu");
   assert.equal(request.beam_size, "3");

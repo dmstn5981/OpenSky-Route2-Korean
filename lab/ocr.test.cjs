@@ -2,7 +2,7 @@
 const test = require("node:test"),
   assert = require("node:assert/strict");
 const { engine } = require("../core/adapter.cjs");
-const { tool } = require("../upstream-0.9.11/app/commands.js");
+const { tool } = require("../upstream-0.9.14/app/commands.js");
 const { MODEL } = require("../core/decision.cjs");
 const url = "data:image/jpeg;base64,AQID";
 const body = () => ({
